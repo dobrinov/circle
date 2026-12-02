@@ -146,7 +146,7 @@ them to a GitHub release when a `v*` tag is pushed.
 
 ## Releases
 
-Download Circle from the [website](https://dobrinov.github.io/circle/) or
+Download Circle from the [website](https://dobrinov.github.io/tools/circle/) or
 [GitHub Releases](https://github.com/dobrinov/circle/releases); a rolling
 [nightly](https://github.com/dobrinov/circle/releases/tag/nightly) build
 tracks `main`. What changed is in [CHANGELOG.md](CHANGELOG.md), and how
