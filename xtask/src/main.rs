@@ -5,10 +5,7 @@
 //!   dist     [--target T] [--no-sandbox]          release bundle + installers
 //!   icons                                         regenerate resources/icons
 //!   release  <version>                           bump versions, stamp CHANGELOG, commit and tag
-//!   gif      <frames-dir> <out.gif> [--width N] [--bg RRGGBB]
-//!                                                 encode captured frames (website demos)
 
-mod gif;
 mod icons;
 #[cfg(unix)]
 mod linux;
@@ -237,7 +234,6 @@ fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     let command = args.next().unwrap_or_else(|| "help".into());
     match command.as_str() {
-        "gif" => return gif::run(&args.collect::<Vec<_>>()),
         "release" => return release::run(&args.collect::<Vec<_>>()),
         _ => {}
     }
@@ -282,7 +278,7 @@ fn main() -> Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <run|bundle|dist|icons|release|gif> [--release] [--target TRIPLE] [--no-sandbox] [-- app args]"
+                "usage: cargo xtask <run|bundle|dist|icons|release> [--release] [--target TRIPLE] [--no-sandbox] [-- app args]"
             );
             Ok(())
         }

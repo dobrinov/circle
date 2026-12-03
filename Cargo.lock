@@ -2718,10 +2718,8 @@ name = "xtask"
 version = "0.1.3"
 dependencies = [
  "anyhow",
- "gif",
  "ico",
  "plist",
- "serde_json",
  "tiny-skia",
 ]
 

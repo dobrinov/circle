@@ -121,25 +121,10 @@ the installer builds reputation. Code signing would be added to
 
 ## Website
 
-The landing page is `docs/index.html`, served by GitHub Pages: Settings ›
-Pages › Deploy from a branch › `main`, folder `/docs`. Its download links
-find the latest release's files through the GitHub API, so they need no
-changes per release.
-
-The demo GIFs in `docs/assets/` show Circle's real window on GitHub, recorded
-at 16:10 (the shape the page shows them in): launch Circle with
-`--window-size=1280x800`, hide the sidebar unless the demo is about it, capture
-frames of the window (PNG files plus `frames.json`, see `xtask/src/gif.rs`) and
-encode them with:
-
-```sh
-cargo xtask gif <frames-dir> docs/assets/<name>.gif --width 1000 --bg F6F3FB
-```
-
-The page shows each demo as a 1280×800 WebM (VP9) video, with that GIF as the
-fallback for browsers without VP9. The videos are made from the same frames
-by replaying them into a canvas in Circle and recording it with MediaRecorder,
-so no other tools are needed.
+Circle's landing page is https://dobrinov.github.io/tools/circle/, a Landing tour
+in the dobrinov.github.io repository (`public/tools/circle/`). `docs/` here is
+served by GitHub Pages (Settings › Pages › Deploy from a branch › `main`, folder
+`/docs`) and only holds `index.html`, which sends old links there.
 
 ## Updates
 
