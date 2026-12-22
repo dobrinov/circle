@@ -2,8 +2,8 @@
 // spaces, downloads and permission prompts.
 (() => {
   const $ = (id) => document.getElementById(id);
-  const X_ICON = '<svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3 3 9"/></svg>';
-  const RESET_ICON = '<svg viewBox="0 0 12 12"><path d="M2.5 6a3.5 3.5 0 1 0 1-2.5M2.5 1.5v2h2"/></svg>';
+  const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const RESET_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
   const LOCK_ICON = '<svg class="lock" viewBox="0 0 12 12"><rect x="2.5" y="5.5" width="7" height="5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>';
 
   let state = null;
@@ -55,31 +55,155 @@
   const folderPath = (folder) =>
     (folder.parent === null ? "" : `${folderPath(folderById(folder.parent))} › `) + folder.name;
   // The pair a pinned tab opens with in split view, if any.
-  const savedSplit = (id) => space().splits.find((pair) => pair.includes(id));
+  const savedSplit = (id) => space().splits.find((pair) => pair.tabs.includes(id));
+
+  // Rows for a list of tabs. Two that are in split view together are one
+  // item, laid out the way they open: side by side, or one above the other.
+  function tabRows(tabs, section, folder) {
+    const done = new Set();
+    return tabs
+      .map((tab) => {
+        if (done.has(tab.id)) return "";
+        const showing = state.split?.includes(tab.id) && { tabs: state.split, stacked: state.split_stacked };
+        const pair = showing || savedSplit(tab.id);
+        const both = pair ? pair.tabs.map(tabById) : [];
+        if (both.length !== 2 || !both.every(Boolean)) return tabRow(tab, section, folder);
+        // Tabs from two lists (say, one pinned and one from today) show as
+        // one item where the first list is; favorites also keep their tile.
+        const other = both.find((t) => t !== tab);
+        const here = tabs.includes(other);
+        if (!here && section === "today" && !state.favorites.includes(other)) return "";
+        both.forEach((t) => done.add(t.id));
+        const sectionOf = (t) => (tabs.includes(t) ? section : state.favorites.includes(t) ? "favorites" : "today");
+        return `<div class="pair ${pair.stacked ? "stacked" : "side"}" data-id="${tab.id}">${both.map((t) => tabRow(t, sectionOf(t), tabs.includes(t) ? folder : null)).join("")}</div>`;
+      })
+      .join("");
+  }
 
   function folderBlock(folder) {
     return `<div class="folder ${folder.collapsed ? "collapsed" : ""}" data-folder="${folder.id}">
       <div class="tab folder-head" data-folder-head="${folder.id}" draggable="true" title="${circle.esc(folder.name)}">
         ${CHEVRON}${FOLDER_ICON}<span class="title ellipsis">${circle.esc(folder.name)}</span><span class="count">${folderCount(folder) || ""}</span>
       </div>
-      <div class="folder-body" data-folder-body="${folder.id}">${subfolders(folder.id).map(folderBlock).join("")}${folder.tabs.map((t) => tabRow(t, "pinned", folder.id)).join("")}</div>
+      <div class="folder-body" data-folder-body="${folder.id}">${subfolders(folder.id).map(folderBlock).join("")}${tabRows(folder.tabs, "pinned", folder.id)}</div>
     </div>`;
   }
+
+  // ----- Gmail and Calendar favorites ----------------------------------------
+
+  let google = {}; // by signed-in account: { signed_in, mail, events, no_agenda }
+
+  circle.google = (accounts) => {
+    google = {};
+    for (const [account, a] of Object.entries(accounts)) {
+      google[account] = {
+        signed_in: a.signed_in,
+        no_agenda: a.no_agenda,
+        mail: a.feed ? circle.googleMail(a.feed) : null,
+        unread: a.unread, // from an open Gmail tab: fresher than the feed
+        events: a.agenda ? circle.googleEvents(a.agenda) : null,
+      };
+    }
+    if (state && !busy) draw();
+  };
+
+  // Which app a favorite is, with what is known about its account. Keep in
+  // sync with `app_of` in google.rs.
+  circle.googleApp = (tab) => {
+    const m = /^https:\/\/(mail|calendar)\.google\.com\/(?:.*?\/u\/(\d+)\/)?/.exec(tab.home || tab.url);
+    return m && { app: m[1], ...google[m[2] || 0] };
+  };
+
+  // What a favorite's tile shows.
+  function favoriteFace(tab) {
+    const info = circle.googleApp(tab);
+    if (!info) return circle.icon(tab, 20);
+    if (info.app === "mail") {
+      const count = info.unread ?? info.mail?.count ?? 0;
+      return `${circle.icon(tab, 20)}${count ? `<b class="unread" aria-label="${count} unread">${count > 99 ? "99+" : count}</b>` : ""}`;
+    }
+    // Google's icon shows the day it was saved on; draw today's.
+    const now = new Date();
+    const next = circle.upcoming(info.events || [], now).find((e) => !e.allDay);
+    const soon = next && next.start.toDateString() === now.toDateString() ? next : null;
+    return `<span class="cal-icon icon" aria-hidden="true">${now.getDate()}</span>${
+      soon ? `<span class="next"><b class="ellipsis">${circle.esc(soon.title)}</b><span class="ellipsis">${circle.until(soon.start, now)}</span></span>` : ""
+    }`;
+  }
+
+  function favoriteCard(tab) {
+    const info = circle.googleApp(tab);
+    const row = (url, main, side) =>
+      `<button data-open="${circle.esc(url)}"><b class="ellipsis">${circle.esc(main)}</b><span class="ellipsis">${circle.esc(side)}</span></button>`;
+    const note = (text) => `<p>${text}</p>`;
+    if (info.signed_in === false) return note("Sign in to Google here to see what's new.");
+    if (info.app === "mail") {
+      if (!info.mail) return "";
+      const count = info.unread ?? info.mail.count;
+      if (!count) return `<h4>Gmail</h4>${note("No unread mail.")}`;
+      return `<h4>${count} unread</h4>${info.mail.messages.slice(0, Math.min(5, count)).map((m) => row(m.url, m.from, m.subject)).join("")}`;
+    }
+    if (info.no_agenda) return `<h4>Calendar</h4>${note("Google doesn't share this calendar's events with Circle.")}`;
+    if (!info.events) return "";
+    const now = new Date();
+    const events = circle.upcoming(info.events, now).slice(0, 5);
+    if (!events.length) return `<h4>Calendar</h4>${note("Nothing coming up.")}`;
+    let day = "";
+    return events
+      .map((e) => {
+        const name = circle.dayName(e.start, now);
+        const head = name === day ? "" : `<h4>${circle.esc(name)}</h4>`;
+        day = name;
+        return head + row(e.url, e.title, e.allDay ? "All day" : circle.clock(e.start));
+      })
+      .join("");
+  }
+
+  const favCard = $("fav-card");
+  let cardTimer = null;
+  const hideCard = () => {
+    clearTimeout(cardTimer);
+    favCard.classList.remove("open");
+  };
+  function showCard(el) {
+    const tab = state.favorites.find((t) => t.id === Number(el.dataset.id));
+    const html = tab && el.isConnected && !busy ? favoriteCard(tab) : "";
+    if (!html) return hideCard();
+    favCard.innerHTML = html;
+    favCard.dataset.tab = tab.id;
+    favCard.style.top = `${el.getBoundingClientRect().bottom + 6}px`;
+    favCard.classList.add("open");
+  }
+  document.addEventListener("mouseover", (event) => {
+    if (event.target.closest("#fav-card")) return clearTimeout(cardTimer);
+    const el = event.target.closest(".fav");
+    clearTimeout(cardTimer);
+    const open = favCard.classList.contains("open");
+    // Leaving takes a moment to register, so the pointer can reach the card.
+    cardTimer = el ? setTimeout(() => showCard(el), open ? 60 : 350) : setTimeout(hideCard, 180);
+  });
+  document.documentElement.addEventListener("mouseleave", hideCard);
+  for (const type of ["mousedown", "contextmenu", "dragstart"]) {
+    document.addEventListener(type, (e) => e.target.closest("#fav-card") || hideCard());
+  }
+  favCard.addEventListener("click", (event) => {
+    const url = event.target.closest("[data-open]")?.dataset.open;
+    const id = Number(favCard.dataset.tab);
+    circle.send(url ? { cmd: "open_in_favorite", id, url } : { cmd: "activate", id });
+    hideCard();
+  });
+  // "in 12 min" counts down.
+  setInterval(() => state && !busy && draw(), 30000);
 
   // The format chosen in the recording controls.
   let recordFormat = "video";
 
-  const UNSPLIT_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="2" width="4" height="8" rx="1"/><rect x="7" y="2" width="4" height="8" rx="1"/></svg>';
+  const UNSPLIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16"/></svg>';
   const DEV_BADGE = '<span class="dev" title="Running on this computer">DEV</span>';
 
   function tabRow(tab, section, folder) {
     const leading = tab.loading && tab.live ? '<span class="spinner"></span>' : circle.icon(tab);
-    const pair = savedSplit(tab.id);
-    const partner = pair && tabById(pair.find((id) => id !== tab.id));
-    const paired = partner
-      ? `<span class="paired" title="Opens in split view with ${circle.esc(circle.title(partner))}">${UNSPLIT_ICON}</span>`
-      : "";
-    const unsplit = partner || (state.split && state.split.includes(tab.id))
+    const unsplit = savedSplit(tab.id) || (state.split && state.split.includes(tab.id))
       ? `<button class="x" data-unsplit="${tab.id}" title="Separate split view">${UNSPLIT_ICON}</button>`
       : "";
     const reset = section === "pinned" ? `<button class="x reset" data-reset="${tab.id}" title="Back to pinned page">${RESET_ICON}</button>` : "";
@@ -87,7 +211,7 @@
     const tip = tab.renamed ? `${circle.title(tab)}\n${tab.page_title || ""}\n${tab.url}` : `${circle.title(tab)}\n${tab.url}`;
     return `<div class="tab ${tabClasses(tab)}" draggable="true" data-id="${tab.id}" data-section="${section}"${folder ? ` data-in-folder="${folder}"` : ""} title="${circle.esc(tip)}">
       ${leading}<span class="title ellipsis">${circle.esc(circle.shortTitle(tab))}</span>
-      ${circle.isLocal(tab.url) ? DEV_BADGE : ""}${paired}${unsplit}${reset}<button class="x" data-close="${tab.id}" title="${closeTitle}">${X_ICON}</button>
+      ${circle.isLocal(tab.url) ? DEV_BADGE : ""}${unsplit}${reset}<button class="x" data-close="${tab.id}" title="${closeTitle}">${X_ICON}</button>
     </div>`;
   }
 
@@ -213,7 +337,7 @@
     circle.html(favs, state.favorites.length
       ? state.favorites
           .map(
-            (t) => `<div class="fav ${tabClasses(t)}" draggable="true" data-id="${t.id}" data-section="favorites" title="${circle.esc(circle.title(t))}">${circle.icon(t, 20)}</div>`,
+            (t) => `<div class="fav ${tabClasses(t)}" draggable="true" data-id="${t.id}" data-section="favorites" ${circle.googleApp(t) ? `aria-label="${circle.esc(circle.title(t))}"` : `title="${circle.esc(circle.title(t))}"`}>${favoriteFace(t)}</div>`,
           )
           .join("")
       : "");
@@ -230,9 +354,9 @@
 
     circle.html(
       $("pinned"),
-      subfolders(null).map(folderBlock).join("") + current.pinned.map((t) => tabRow(t, "pinned")).join(""),
+      subfolders(null).map(folderBlock).join("") + tabRows(current.pinned, "pinned"),
     );
-    const today = current.tabs.map((t) => tabRow(t, "today")).join("");
+    const today = tabRows(current.tabs, "today");
     circle.html($("today"), today);
     // Labels only where there is something to label.
     $("pinned-label").hidden = !current.pinned.length && !current.folders.length;
@@ -926,6 +1050,33 @@
     circle.send({ cmd: "move", id, section: point.section, space: space().id, index, before });
   });
 
+  // ----- resizing ----------------------------------------------------------
+
+  // Circle resizes the sidebar from the distance dragged; this page follows.
+  const edge = $("edge");
+  let edgeStart = null;
+  const grip = (phase, dx = 0) => circle.send({ cmd: "sidebar_grip", phase, dx });
+  edge.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    edgeStart = e.screenX;
+    edge.setPointerCapture(e.pointerId);
+    edge.classList.add("dragging-edge");
+    e.preventDefault();
+    grip("start");
+  });
+  edge.addEventListener("pointermove", (e) => {
+    if (edgeStart !== null) grip("move", Math.round(e.screenX - edgeStart));
+  });
+  const endGrip = () => {
+    if (edgeStart === null) return;
+    edgeStart = null;
+    edge.classList.remove("dragging-edge");
+    grip("end");
+  };
+  edge.addEventListener("pointerup", endGrip);
+  edge.addEventListener("pointercancel", endGrip);
+  edge.addEventListener("dblclick", () => grip("reset"));
+
   // ----- swipe between spaces ----------------------------------------------
 
   let swipe = 0;
@@ -962,7 +1113,7 @@
     }
     let closeTimer = null;
     const busyUi = () =>
-      menu.classList.contains("open") || picker.classList.contains("open") || document.querySelector("input.rename");
+      edgeStart !== null || menu.classList.contains("open") || picker.classList.contains("open") || document.querySelector("input.rename");
     document.documentElement.addEventListener("mouseenter", () => {
       clearTimeout(closeTimer);
       circle.send({ cmd: "peek", open: true });
@@ -975,5 +1126,6 @@
     });
   }
 
+  circle.send({ cmd: "time_zone", name: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" });
   circle.send({ cmd: "ready", from: isPeek ? "peek" : "sidebar" });
 })();

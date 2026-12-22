@@ -12,7 +12,8 @@ Written in Rust on top of Chromium via the
 - **Quiet window chrome**: an even frame around rounded pages; the macOS traffic
   lights live in the sidebar. With the sidebar hidden, point at the left edge to
   peek at it (lights included)
-- **Favorites** — a grid of icons shared by every space
+- **Favorites** — a grid of icons shared by every space. Gmail and Google
+  Calendar show your unread count and next meeting; point at them for more
 - **Spaces** — separate sets of pinned and today tabs, each with its own color;
   switch with the dots, `Ctrl+1…9` (macOS) / `Alt+1…9`, `⌘⌥←/→`, or a two-finger swipe on the sidebar
 - **Pinned tabs** that remember their home page; closing one unloads and resets it
@@ -25,7 +26,8 @@ Written in Rust on top of Chromium via the
   recently closed tabs and run commands
 - **Split view** (`⌘⇧=` or right-click → *Open in Split View*), side by side
   or stacked (`⌘⇧-`, or *Open in Split View Below*). Two pinned tabs in split
-  view stay a pair: opening either one opens both, until you separate them
+  view stay a pair: opening either one opens both, until you separate them.
+  Drag the gap between the pages to resize them
 - **Find in page** (`⌘F`), downloads list, site permission prompts in the sidebar
 - Drag tabs between favorites, pinned, today and other spaces; right-click for more
 - **Developer tools** (`⌥⌘I`, View › Developer, or right-click › Inspect Element),

@@ -8,7 +8,9 @@
 
 use crate::{
     client::{self, Role},
-    model::{Appearance, DevToolsDock, Location, Section, Session, TabId, now},
+    model::{
+        Appearance, DevToolsDock, Location, SIDEBAR_MAX, SIDEBAR_MIN, Section, Session, TabId, now,
+    },
     views::{self, SIDEBAR_WIDTH},
 };
 use cef::*;
@@ -28,6 +30,8 @@ const PEEK_URL: &str = "circle://ui/sidebar.html?peek";
 const RECORDER_URL: &str = "circle://ui/recorder.html";
 const RECBAR_URL: &str = "circle://ui/recbar.html";
 const SPLITTER_URL: &str = "circle://ui/splitter.html";
+/// The same handle, between the two pages of a split view.
+const SPLIT_GRIP_URL: &str = "circle://ui/splitter.html?split";
 const SPLIT_DROP_URL: &str = "circle://ui/splitdrop.html";
 /// How far the floating recording controls sit above the page's bottom edge.
 const RECBAR_MARGIN: c_int = 20;
@@ -168,6 +172,21 @@ pub enum UiCmd {
         /// This tab goes on the left (or top), the other on the right.
         #[serde(default)]
         first: bool,
+    },
+    /// Dragging the sidebar's edge ("reset": back to the usual width).
+    SidebarGrip {
+        phase: String,
+        #[serde(default)]
+        dx: c_int,
+    },
+    /// Dragging the handle between two pages in split view ("reset": back to
+    /// equal halves).
+    SplitGrip {
+        phase: String,
+        #[serde(default)]
+        dx: c_int,
+        #[serde(default)]
+        dy: c_int,
     },
     /// Ends the split view a tab is in, or the one it is remembered in.
     Unsplit {
@@ -421,6 +440,15 @@ pub enum UiCmd {
         #[serde(default)]
         parent: Option<u64>,
     },
+    /// The time zone the computer is in ("Europe/Sofia").
+    TimeZone {
+        name: String,
+    },
+    /// Opens one of a favorite's listed messages or events in it.
+    OpenInFavorite {
+        id: TabId,
+        url: String,
+    },
     /// Moves a folder into another one, or to the top level.
     MoveFolder {
         id: u64,
@@ -657,6 +685,11 @@ pub enum Cmd {
     /// Stop waiting for extensions and show the window.
     ExtStartupTimeout,
     ExtCheckUpdates,
+    GooglePoll,
+    GoogleAgain,
+    /// Google's answers for an account: HTTP status and text.
+    GoogleFeed(u8, u16, String),
+    GoogleAgenda(u8, u16, String),
     /// Keyboard focus moved to a browser of this role.
     Focused(Role),
     BrowserCreated(Role, Browser),
@@ -723,6 +756,8 @@ enum Timer {
     WhatsNew,
     ExtensionsStartup,
     ExtensionsUpdate,
+    Google,
+    GoogleAgain,
 }
 
 fn schedule(timer: Timer, delay_ms: i64) {
@@ -754,6 +789,8 @@ wrap_task! {
             dispatch(match self.timer {
                 Timer::Save => Cmd::Save,
                 Timer::Tick => Cmd::Tick,
+                Timer::Google => Cmd::GooglePoll,
+                Timer::GoogleAgain => Cmd::GoogleAgain,
                 Timer::Animate => Cmd::AnimateSidebar,
                 Timer::AgentIdle => Cmd::AgentIdle,
                 Timer::ShowPalette(generation) => Cmd::ShowPalette(generation),
@@ -792,6 +829,7 @@ pub fn start(profile_dir: &Path, initial_urls: Vec<String>) {
     }
     schedule(Timer::ExtensionsUpdate, 60_000);
     schedule(Timer::Tick, TICK_MS);
+    schedule(Timer::Google, 3_000);
     // The first update check waits until startup has settled.
     schedule(Timer::UpdateCheck, 15_000);
     pump();
@@ -964,6 +1002,14 @@ pub struct Controller {
     split: Option<(TabId, TabId)>,
     /// Split view stacks the pages vertically instead of side by side.
     split_stacked: bool,
+    /// How much of the space the first page gets, in thousandths.
+    split_share: u16,
+    /// The handle between the two pages, made on first use.
+    split_grip: Option<(BrowserView, Option<OverlayController>)>,
+    /// The first page's size when a drag of the handle began.
+    split_drag_start: Option<c_int>,
+    /// The sidebar's width when a drag of its edge began.
+    sidebar_drag_start: Option<c_int>,
     palette_mode: Option<PaletteMode>,
     palette_height: c_int,
     /// Counts command bar openings, so a late backdrop for an earlier one
@@ -971,6 +1017,13 @@ pub struct Controller {
     palette_generation: u64,
     palette_shown: bool,
     sidebar_ready: bool,
+    /// What Gmail and Calendar favorites show, by signed-in account.
+    google: std::collections::BTreeMap<u8, crate::google::Account>,
+    google_asked: Option<std::time::Instant>,
+    /// Google is to be asked once more, shortly.
+    google_again: bool,
+    /// The computer's time zone, as the sidebar knows it.
+    time_zone: String,
     palette_ready: bool,
     find_text: String,
     find_result: (c_int, c_int),
@@ -986,6 +1039,8 @@ pub struct Controller {
     save_scheduled: bool,
     /// Until when the sidebar shows that an agent is in control.
     agent_active_until: Option<std::time::Instant>,
+    /// Loaded tabs an agent has driven; their pages are told so.
+    automated: std::collections::HashSet<TabId>,
     /// The sidebar's current (possibly animating) width.
     sidebar_width: f64,
     sidebar_animation: Option<SidebarAnimation>,
@@ -1059,6 +1114,13 @@ fn pages_layout(stacked: bool) -> BoxLayoutSettings {
     }
 }
 
+/// The first page's share, in thousandths, for a size in points. Neither page
+/// gets smaller than 200 points, or a quarter of a small window.
+fn split_share(size: c_int, total: c_int) -> u16 {
+    let least = 200.min(total / 4);
+    (size.clamp(least, total - least) as i64 * 1000 / total as i64) as u16
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1104,6 +1166,7 @@ impl Controller {
         pages.add_child_view(Some(&mut View::from(&start)));
         content.add_child_view(Some(&mut View::from(&pages)));
         let session_sidebar_visible = session.sidebar_visible;
+        let session_sidebar_width = f64::from(session.sidebar_width);
         Self {
             session,
             session_path,
@@ -1119,11 +1182,19 @@ impl Controller {
             mru: Vec::new(),
             split: None,
             split_stacked: false,
+            split_share: crate::model::EVEN_SHARE,
+            split_grip: None,
+            split_drag_start: None,
+            sidebar_drag_start: None,
             palette_mode: None,
             palette_height: 320,
             palette_generation: 0,
             palette_shown: false,
             sidebar_ready: false,
+            google: Default::default(),
+            google_asked: None,
+            google_again: false,
+            time_zone: "UTC".to_owned(),
             palette_ready: false,
             peek,
             start,
@@ -1189,12 +1260,13 @@ impl Controller {
             ui_dirty: true,
             save_scheduled: false,
             sidebar_width: if session_sidebar_visible {
-                SIDEBAR_WIDTH as f64
+                session_sidebar_width
             } else {
                 0.0
             },
             sidebar_animation: None,
             agent_active_until: None,
+            automated: Default::default(),
         }
     }
 
@@ -1230,6 +1302,7 @@ impl Controller {
                 if let Some(tab) = self.session.tab_mut(id) {
                     tab.title = title;
                 }
+                self.google_tab_changed(id);
                 if self.session.active_tab() == Some(id) {
                     self.update_window_title();
                     self.ext_follow_tab();
@@ -1249,6 +1322,13 @@ impl Controller {
                 if let Some(tab) = self.session.tab_mut(id) {
                     local_changed = is_local_url(&tab.url) != is_local_url(&url);
                     tab.url = url;
+                }
+                self.google_tab_changed(id);
+                let sign_in = self.session.tab(id).and_then(|tab| {
+                    crate::google::sign_in_url(tab.home_url.as_deref()?, &tab.url)
+                });
+                if let Some(url) = sign_in {
+                    self.navigate(id, &url);
                 }
                 if local_changed {
                     // The striped frame comes or goes.
@@ -1478,6 +1558,11 @@ impl Controller {
             Cmd::PasswordConfirmed { id, copy, ok } => self.password_confirmed(id, copy, ok),
             Cmd::BrowserCreated(Role::ExtPopup, browser) => self.extension_popup_created(browser),
             Cmd::BrowserCreated(role, browser) => {
+                if let Role::Tab(id) = role
+                    && self.automated.contains(&id)
+                {
+                    tell_automated(&browser);
+                }
                 // Round the page and command bar to sit inside the window
                 // frame (macOS draws the corners; elsewhere they stay square).
                 #[cfg(target_os = "macos")]
@@ -1491,6 +1576,16 @@ impl Controller {
                 #[cfg(not(target_os = "macos"))]
                 let _ = (role, browser);
             }
+            Cmd::GoogleAgain => {
+                self.google_again = false;
+                self.poll_google();
+            }
+            Cmd::GooglePoll => {
+                self.poll_google();
+                self.poll_google_later();
+            }
+            Cmd::GoogleFeed(account, status, text) => self.google_feed(account, status, text),
+            Cmd::GoogleAgenda(account, status, text) => self.google_agenda(account, status, text),
             Cmd::Tick => {
                 self.archive_stale_tabs();
                 schedule(Timer::Tick, TICK_MS);
@@ -1502,12 +1597,19 @@ impl Controller {
         match cmd {
             UiCmd::Ready { from } => {
                 match from.as_str() {
-                    "sidebar" => self.sidebar_ready = true,
-                    "peek" => self.peek_ready = true,
+                    "sidebar" => {
+                        self.sidebar_ready = true;
+                        self.push_google();
+                    }
+                    "peek" => {
+                        self.peek_ready = true;
+                        self.push_google();
+                    }
                     "autofill" => {
                         self.autofill_ready = true;
                         self.push_autofill();
                     }
+                    "splitgrip" => self.place_split_grip(),
                     "splitdrop" => {
                         self.split_drop_ready = true;
                         self.place_split_drop();
@@ -1583,6 +1685,8 @@ impl Controller {
                 self.place_split_drop();
                 self.split_with(id, stacked, first);
             }
+            UiCmd::SidebarGrip { phase, dx } => self.drag_sidebar(&phase, dx),
+            UiCmd::SplitGrip { phase, dx, dy } => self.drag_split(&phase, dx, dy),
             UiCmd::Unsplit { id } => self.unsplit(id),
             UiCmd::TabDrag { id } => {
                 self.tab_drag = id;
@@ -1609,6 +1713,7 @@ impl Controller {
                 if before.is_some() {
                     self.session.place_before(id, before);
                 }
+                self.session.gather_split(id);
                 self.remember_split();
                 self.changed();
             }
@@ -1912,6 +2017,8 @@ impl Controller {
                 self.update_window_title();
                 self.changed();
             }
+            UiCmd::TimeZone { name } => self.time_zone = name,
+            UiCmd::OpenInFavorite { id, url } => self.open_in_favorite(id, &url),
             UiCmd::MoveFolder { id, parent, before } => {
                 self.session.move_folder(id, parent, before);
                 self.changed();
@@ -1935,6 +2042,7 @@ impl Controller {
                 }
                 if let Some(tab) = tab {
                     self.session.move_to_folder(tab, Some(folder));
+                    self.session.gather_split(tab);
                     self.remember_split();
                 }
                 self.changed();
@@ -1963,6 +2071,7 @@ impl Controller {
                 if folder.is_some() {
                     self.session.place_before(id, before);
                 }
+                self.session.gather_split(id);
                 self.remember_split();
                 self.changed();
             }
@@ -2082,6 +2191,7 @@ impl Controller {
                         .or_else(|| order.iter().copied().find(|t| *t != id));
                     if let Some(partner) = partner {
                         self.split = Some((id, partner));
+                        self.split_share = crate::model::EVEN_SHARE;
                         self.ensure_live(partner);
                         self.remember_split();
                         self.layout_tabs();
@@ -2305,6 +2415,8 @@ impl Controller {
         let Some(partner) = partner else {
             return;
         };
+        // The same two, moved around, start even again too.
+        self.split_share = crate::model::EVEN_SHARE;
         self.split = Some(if first { (id, partner) } else { (partner, id) });
         self.split_stacked = stacked;
         self.ensure_live(id);
@@ -2317,7 +2429,11 @@ impl Controller {
     /// Two pinned tabs shown in split view open together from then on.
     fn remember_split(&mut self) {
         if let Some((first, second)) = self.split {
-            self.session.save_split(first, second, self.split_stacked);
+            self.session.save_split(first, second, self.split_stacked, self.split_share);
+            // The tab you're on stays put; the other joins it.
+            if let Some(active) = self.session.active_tab() {
+                self.session.gather_split(active);
+            }
         }
     }
 
@@ -2499,7 +2615,16 @@ impl Controller {
         );
     }
 
+    /// From now until it is closed or unloaded, a tab's pages see that it is
+    /// under automation (`navigator.webdriver`), because an agent drives it.
+    fn mark_automated(&mut self, id: TabId) {
+        if self.automated.insert(id) {
+            self.with_browser(Some(id), tell_automated);
+        }
+    }
+
     fn destroy_live(&mut self, id: TabId) {
+        self.automated.remove(&id);
         self.ext_tab_ids.remove(&id);
         self.network_detach(id);
         let Some(live) = self.live.remove(&id) else {
@@ -2519,10 +2644,8 @@ impl Controller {
         if shown.len() < 2 {
             self.split = None;
         }
-        self.pages
-            .set_to_box_layout(Some(&pages_layout(self.split_stacked)));
-        // A new layout only applies once the panel lays out again.
-        self.pages.invalidate_layout();
+        self.layout_pages();
+        self.make_split_grip();
         for (id, live) in &self.live {
             live.view.set_visible(shown.contains(id) as c_int);
         }
@@ -2557,6 +2680,131 @@ impl Controller {
         self.update_page_corners();
         self.update_window_title();
         self.ui_dirty = true;
+    }
+
+    /// Divides the page area between the two pages of a split view.
+    fn layout_pages(&self) {
+        let layout = self
+            .pages
+            .set_to_box_layout(Some(&pages_layout(self.split_stacked)));
+        if let (Some(layout), Some((first, second))) = (layout, self.split) {
+            let share = self.split_share.clamp(1, 999) as c_int;
+            for (id, flex) in [(first, share), (second, 1000 - share)] {
+                if let Some(live) = self.live.get(&id) {
+                    layout.set_flex_for_view(Some(&mut View::from(&live.view)), flex);
+                }
+            }
+        }
+        // A new layout only applies once the panel lays out again.
+        self.pages.invalidate_layout();
+    }
+
+    fn make_split_grip(&mut self) {
+        if self.split.is_none() || self.split_grip.is_some() {
+            return;
+        }
+        if let Some(window) = &self.window {
+            let handle =
+                views::create_browser_view(Role::Splitter, SPLIT_GRIP_URL, self.background());
+            // Activatable, like the DevTools one, for the resize cursor.
+            let overlay =
+                window.add_overlay_view(Some(&mut View::from(&handle)), DockingMode::CUSTOM, 1);
+            self.split_grip = Some((handle, overlay));
+        }
+    }
+
+    /// Keeps the handle in the gap between the two pages.
+    fn place_split_grip(&self) {
+        let Some((handle, Some(overlay))) = &self.split_grip else {
+            return;
+        };
+        let covered = self
+            .palette_mode
+            .is_some_and(|mode| mode != PaletteMode::Find);
+        let shown = self.shown_tabs();
+        let views = match shown[..] {
+            [a, b] if !covered && !self.fullscreen => self.live.get(&a).zip(self.live.get(&b)),
+            _ => None,
+        };
+        let Some((first, second)) = views else {
+            overlay.set_visible(0);
+            return;
+        };
+        let (content, pages) = (self.content.bounds(), self.pages.bounds());
+        let (a, b) = (first.view.bounds(), second.view.bounds());
+        let (x, y) = (content.x + pages.x, content.y + pages.y);
+        let bounds = if self.split_stacked {
+            Rect {
+                x: x + a.x,
+                y: y + a.y + a.height,
+                width: a.width,
+                height: b.y - a.y - a.height,
+            }
+        } else {
+            Rect {
+                x: x + a.x + a.width,
+                y: y + a.y,
+                width: b.x - a.x - a.width,
+                height: a.height,
+            }
+        };
+        if bounds.width <= 0 || bounds.height <= 0 {
+            overlay.set_visible(0);
+            return;
+        }
+        overlay.set_bounds(Some(&bounds));
+        overlay.set_visible(1);
+        // The handle covers the gap, so it draws the DEV stripes there.
+        let local = cfg!(target_os = "macos")
+            && shown
+                .iter()
+                .filter_map(|id| self.session.tab(*id))
+                .any(|tab| is_local_url(&tab.url));
+        let stripes = if local {
+            let color = stripe_color(self.session.space().hue, self.dark) & 0x00FF_FFFF;
+            format!("\"#{color:06x}\"")
+        } else {
+            "null".to_owned()
+        };
+        run_js(handle, &format!("window.stripes&&stripes({stripes})"));
+    }
+
+    fn drag_split(&mut self, phase: &str, dx: c_int, dy: c_int) {
+        let Some(first) = self.split.and_then(|(a, _)| self.live.get(&a)) else {
+            return;
+        };
+        let pages = self.pages.bounds();
+        let (size, total, delta) = if self.split_stacked {
+            (first.view.bounds().height, pages.height - GAP, dy)
+        } else {
+            (first.view.bounds().width, pages.width - GAP, dx)
+        };
+        match phase {
+            "start" => {
+                self.split_drag_start = Some(size);
+                return;
+            }
+            "move" => {
+                let (Some(start), true) = (self.split_drag_start, total > 0) else {
+                    return;
+                };
+                self.split_share = split_share(start + delta, total);
+            }
+            "reset" => self.split_share = crate::model::EVEN_SHARE,
+            _ => {
+                self.split_drag_start = None;
+                self.remember_split();
+                self.changed();
+                return;
+            }
+        }
+        self.layout_pages();
+        self.content.layout();
+        self.update_page_corners();
+        if phase == "reset" {
+            self.remember_split();
+            self.changed();
+        }
     }
 
     /// Rounds the corners of the visible pages (macOS).
@@ -2640,6 +2888,7 @@ impl Controller {
         {
             self.split = Some((saved.first, saved.second));
             self.split_stacked = saved.stacked;
+            self.split_share = saved.share;
             self.ensure_live(saved.first);
             self.ensure_live(saved.second);
         }
@@ -2670,6 +2919,10 @@ impl Controller {
     fn open_tab(&mut self, url: &str, foreground: bool, opener: Option<TabId>) -> TabId {
         let tab = self.session.new_tab(url);
         let id = tab.id;
+        // What an agent's tab opens is the agent's doing too.
+        if opener.is_some_and(|o| self.automated.contains(&o)) {
+            self.automated.insert(id);
+        }
         // A tab opened from a page stays on the same side of fap mode as its
         // opener, whichever space is showing by then.
         let active = self.session.active_space;
@@ -3320,10 +3573,45 @@ impl Controller {
         self.sidebar_animation = Some(SidebarAnimation {
             start: std::time::Instant::now(),
             from: self.sidebar_width,
-            to: if visible { SIDEBAR_WIDTH as f64 } else { 0.0 },
+            to: if visible {
+                f64::from(self.session.sidebar_width)
+            } else {
+                0.0
+            },
         });
         self.step_sidebar_animation();
         self.changed();
+    }
+
+    /// Resizes the sidebar (or the one peeking out) as its edge is dragged.
+    fn drag_sidebar(&mut self, phase: &str, dx: c_int) {
+        let width = match (phase, self.sidebar_drag_start) {
+            ("start", _) => {
+                self.sidebar_drag_start = Some(self.session.sidebar_width);
+                return;
+            }
+            ("move", Some(start)) => start + dx,
+            ("reset", _) => SIDEBAR_WIDTH,
+            ("end", _) => {
+                self.sidebar_drag_start = None;
+                self.changed();
+                return;
+            }
+            _ => return,
+        };
+        // Leave the page some room in a small window.
+        let window = self.window.as_ref().map_or(0, |w| w.bounds().width);
+        let widest = (window - 400).clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+        self.session.sidebar_width = width.clamp(SIDEBAR_MIN, widest);
+        if self.session.sidebar_visible && self.sidebar_animation.is_none() {
+            self.sidebar_width = f64::from(self.session.sidebar_width);
+            self.apply_layout();
+        }
+        self.place_peek();
+        self.ui_dirty = true;
+        if phase == "reset" {
+            self.changed();
+        }
     }
 
     fn step_sidebar_animation(&mut self) {
@@ -3364,7 +3652,7 @@ impl Controller {
         // The frame is an even GAP on every side; while the sidebar is open it
         // takes the place of the left edge.
         let gap = if self.fullscreen { 0 } else { GAP };
-        let left = (gap as f64 * (1.0 - width / SIDEBAR_WIDTH as f64)).round() as c_int;
+        let left = (gap as f64 * (1.0 - width / f64::from(self.session.sidebar_width))).round() as c_int;
         // Docked DevTools sit next to (right) or below (bottom) the pages.
         let bottom = self.session.devtools_dock == DevToolsDock::Bottom;
         views::set_devtools_size(if bottom {
@@ -3473,7 +3761,7 @@ impl Controller {
         self.sidebar.set_background_color(color);
         self.peek.set_background_color(color);
         self.start.set_background_color(color);
-        if let Some((view, _)) = &self.splitter {
+        for (view, _) in self.splitter.iter().chain(&self.split_grip) {
             view.set_background_color(color);
         }
         self.update_page_corners();
@@ -3692,7 +3980,7 @@ impl Controller {
             Rect {
                 x: 0,
                 y: 0,
-                width: SIDEBAR_WIDTH,
+                width: self.session.sidebar_width,
                 height,
             }
         } else {
@@ -3710,6 +3998,7 @@ impl Controller {
     /// Puts the drag handle over the gap between the pages and the active
     /// tab's docked DevTools, or hides it.
     fn place_splitter(&self) {
+        self.place_split_grip();
         let Some((_, Some(overlay))) = &self.splitter else {
             return;
         };
@@ -3879,6 +4168,7 @@ impl Controller {
             "favicon": tab.favicon,
             "live": live.is_some(),
             "loading": live.is_some_and(|l| l.loading),
+            "home": tab.home_url,
             "moved": tab.home_url.as_ref().is_some_and(|h| *h != tab.url),
         })
     }
@@ -3904,7 +4194,7 @@ impl Controller {
                         .filter(|t| t.folder.is_none_or(|f| !s.folders.iter().any(|folder| folder.id == f)))
                         .map(|t| self.tab_json(t))
                         .collect::<Vec<_>>(),
-                    "splits": s.splits.iter().map(|p| [p.first, p.second]).collect::<Vec<_>>(),
+                    "splits": s.splits.iter().map(|p| json!({ "tabs": [p.first, p.second], "stacked": p.stacked })).collect::<Vec<_>>(),
                     "folders": s
                         .folders_inside_out()
                         .into_iter()
@@ -3938,13 +4228,14 @@ impl Controller {
             "dark": self.dark,
             "appearance": self.session.appearance,
             "fullscreen": self.fullscreen,
-            "sidebar_width": SIDEBAR_WIDTH,
+            "sidebar_width": self.session.sidebar_width,
             "sidebar_visible": self.session.sidebar_visible,
             "active_space": self.session.active_space,
             "spaces": spaces,
             "favorites": self.session.favorites.iter().map(|t| self.tab_json(t)).collect::<Vec<_>>(),
             "active": active,
             "split": self.split.map(|(a, b)| [a, b]),
+            "split_stacked": self.split_stacked,
             "nav": {
                 "url": active_tab.map(|t| t.url.as_str()),
                 "title": active_tab.map(|t| t.display_title()),
@@ -3986,6 +4277,15 @@ impl Controller {
 
 /// Runs `code` in one of Circle's own pages, never in anything else the
 /// view might show.
+fn tell_automated(browser: &Browser) {
+    crate::remote::command(
+        browser,
+        "Emulation.setAutomationOverride",
+        json!({ "enabled": true }),
+        |_| {},
+    );
+}
+
 fn run_js(view: &BrowserView, code: &str) {
     if let Some(frame) = view.browser().and_then(|b| b.main_frame())
         && CefString::from(&frame.url())
@@ -4140,7 +4440,9 @@ pub fn agent_open(input: &str, background: bool) -> Result<TabId, String> {
         if !is_web_url(&url) {
             return Err("agents can only open http and https pages".to_owned());
         }
-        Ok(c.open_tab(&url, !background, None))
+        let tab = c.open_tab(&url, !background, None);
+        c.mark_automated(tab);
+        Ok(tab)
     })
     .unwrap_or_else(|| Err("the browser is busy".to_owned()))
 }
@@ -4152,6 +4454,11 @@ pub fn agent_may_use(tab: TabId) -> bool {
         !c.session.is_private_tab(tab) && c.session.tab(tab).is_some_and(|t| is_web_url(&t.url))
     })
     .unwrap_or(false)
+}
+
+/// An agent starts driving a tab over CDP.
+pub fn agent_takes(tab: TabId) {
+    with_controller(|c| c.mark_automated(tab));
 }
 
 pub fn agent_activate(tab: TabId) {
@@ -4190,6 +4497,7 @@ pub fn agent_ensure_loaded(tab: TabId) -> Result<(), String> {
         if c.session.tab(tab).is_none() || c.session.is_private_tab(tab) {
             return Err(format!("no tab {tab}"));
         }
+        c.mark_automated(tab);
         if !c.live.contains_key(&tab) {
             c.ensure_live(tab);
             c.layout_tabs();
@@ -4210,6 +4518,7 @@ pub fn note_agent_activity() {
 }
 
 mod extensions_ui;
+mod google_ui;
 mod network_ui;
 mod passwords_ui;
 use passwords_ui::confirm_owner;
@@ -4262,6 +4571,14 @@ mod tests {
         ] {
             assert!(!is_local_url(url), "{url}");
         }
+    }
+
+    #[test]
+    fn split_pages_keep_a_usable_size() {
+        assert_eq!(split_share(500, 1000), 500);
+        assert_eq!(split_share(-300, 1000), 200);
+        assert_eq!(split_share(5000, 1000), 800);
+        assert_eq!(split_share(0, 400), 250);
     }
 
     #[test]

@@ -7,6 +7,7 @@ pub mod client;
 pub mod controller;
 pub mod engine;
 pub mod extensions;
+pub mod google;
 pub mod history;
 pub mod keys;
 pub mod model;

@@ -12,6 +12,7 @@ use crate::{
 use cef::*;
 use std::os::raw::c_int;
 
+/// The sidebar's width until it is dragged to another.
 pub const SIDEBAR_WIDTH: c_int = 252;
 const MAC: bool = cfg!(target_os = "macos");
 /// Height of the row holding the traffic lights; the sidebar's top bar matches it.
@@ -137,6 +138,8 @@ wrap_browser_view_delegate! {
             match self.role {
                 // Box layouts read only the main axis, so one value serves both.
                 Role::DevTools(_) => Size { width: DEVTOOLS_SIZE.get(), height: DEVTOOLS_SIZE.get() },
+                // Pages share the space by their flex alone (see `layout_tabs`).
+                Role::Tab(_) => Size { width: 1, height: 1 },
                 Role::Network => Size { width: NETWORK_SIZE.get(), height: NETWORK_SIZE.get() },
                 Role::Sidebar => Size { width: SIDEBAR_CURRENT_WIDTH.get(), height: 600 },
                 _ => Size { width: 600, height: 400 },

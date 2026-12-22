@@ -47,6 +47,14 @@ wrap_app! {
                         None => command_line.append_switch(Some(&name)),
                     }
                 }
+                // Chromium takes the engine pipe for a robot at the wheel and
+                // has every page told so (`navigator.webdriver`), which gets
+                // people stuck on "are you human?" checks. Tabs that an AI
+                // agent drives still say so: see `mark_automated`.
+                command_line.append_switch_with_value(
+                    Some(&CefString::from("disable-blink-features")),
+                    Some(&CefString::from("AutomationControlled")),
+                );
             }
             // Every debug rebuild changes the ad-hoc code signature, which would
             // make macOS ask for keychain access on each run. Release builds

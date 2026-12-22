@@ -717,6 +717,7 @@ fn handle_connection(stream: TcpStream) -> std::io::Result<()> {
                     return respond(&mut stream, 404, &json!({ "error": "no such tab" }));
                 }
                 agent::note_activity();
+                let _ = call_on_ui(move || controller::agent_takes(tab));
             }
             serve_cdp(stream, &request, tab, agent)
         }
@@ -861,6 +862,8 @@ fn agent_may_send(text: &str) -> Result<(), Value> {
         || matches!(
             method,
             "Page.setDownloadBehavior"
+                // Pages are told when an agent drives them.
+                | "Emulation.setAutomationOverride"
                 | "Page.navigateToHistoryEntry"
                 | "Storage.clearDataForOrigin"
         )
@@ -899,6 +902,9 @@ mod tests {
         assert!(!ok(r#"{"id":5,"method":"Target.attachToBrowserTarget"}"#));
         assert!(!ok(
             r#"{"id":6,"method":"Browser.setDownloadBehavior","params":{}}"#
+        ));
+        assert!(!ok(
+            r#"{"id":8,"method":"Emulation.setAutomationOverride","params":{"enabled":false}}"#
         ));
         assert!(!ok(
             r#"{"id":7,"method":"Page.setDownloadBehavior","params":{}}"#

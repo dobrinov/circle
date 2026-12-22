@@ -15,6 +15,7 @@
         /* Fixed width: while the sidebar animates the view clips it instead
            of reflowing it. Set from the browser's sidebar width. */
         width: 252px;
+        position: relative;
         flex: none;
         transition: opacity 260ms ease, transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
       }
@@ -130,7 +131,8 @@
 
       #favorites {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        /* Up to four in a row; fewer share the width. */
+        grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
         gap: 6px;
         margin-bottom: 10px;
         min-height: 4px;
@@ -138,8 +140,13 @@
       #favorites.empty { display: block; }
       .fav {
         height: 46px;
-        display: grid;
-        place-items: center;
+        min-width: 0;
+        container-type: inline-size;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        overflow: hidden;
         border-radius: var(--radius);
         background: var(--hover);
         position: relative;
@@ -148,12 +155,68 @@
       .fav.active { background: var(--active); box-shadow: var(--shadow); }
       .fav.unloaded .icon { opacity: 0.55; filter: grayscale(0.4); }
 
+      .unread {
+        position: absolute;
+        top: 5px;
+        left: calc(50% + 5px);
+        min-width: 16px;
+        padding: 0 4px;
+        border-radius: 8px;
+        font-size: 10px;
+        line-height: 16px;
+        text-align: center;
+        color: white;
+        background: hsl(4 75% 48%);
+      }
+      .cal-icon {
+        width: 20px;
+        height: 20px;
+        display: grid;
+        place-items: center;
+        font-size: 11px;
+        font-weight: 700;
+        color: white;
+        background: hsl(217 85% 50%);
+      }
+      .next { display: grid; min-width: 0; font-size: 11px; line-height: 14px; }
+      .next b { font-weight: 600; }
+      .next span { color: var(--muted); }
+      .fav:has(.next) { padding: 0 8px; }
+      @container (max-width: 84px) { .next { display: none; } }
+
+      /* The sidebar's edge, for resizing it. */
+      #edge { position: absolute; z-index: 5; top: 40px; bottom: 12px; right: 0; width: 7px; cursor: col-resize; }
+      #edge::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; right: 0; margin: auto; width: 3px; height: 36px; border-radius: 2px; background: hsl(0 0% 50% / 0.55); opacity: 0; transition: opacity 0.12s; }
+      #edge:hover::after, #edge.dragging-edge::after { opacity: 1; }
+
+      /* What's new in Gmail or Calendar, under the favorite pointed at. */
+      #fav-card {
+        position: fixed;
+        z-index: 9;
+        left: 8px;
+        right: 8px;
+        padding: 6px;
+        border-radius: 10px;
+        background: var(--panel);
+        color: var(--panel-fg);
+        box-shadow: 0 0 0 1px hsl(0 0% 0% / 0.08), 0 10px 30px hsl(0 0% 0% / 0.22);
+        display: none;
+      }
+      #fav-card.open { display: block; }
+      #fav-card h4 { margin: 4px 8px 2px; font-size: 12px; font-weight: 600; color: var(--panel-muted); }
+      #fav-card p { margin: 4px 8px 6px; }
+      #fav-card button { display: grid; width: 100%; padding: 5px 8px; border-radius: 6px; text-align: left; }
+      #fav-card button:hover { background: var(--panel-select); }
+      #fav-card button b { font-weight: 600; }
+      #fav-card button span { font-size: 12px; color: var(--panel-muted); }
+
       .section-title {
         display: flex;
         align-items: center;
         gap: 6px;
         height: 28px;
         padding: 0 8px;
+        font-size: 14px;
         font-weight: 600;
         color: var(--fg);
       }
@@ -188,12 +251,10 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 24px;
+        height: 26px;
         padding: 8px 8px 2px;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        font-size: 12px;
+        font-weight: 600;
         color: var(--muted);
       }
       .sec-label[hidden] { display: none; }
@@ -249,9 +310,11 @@
         display: flex;
         align-items: center;
         gap: 9px;
-        height: 34px;
+        height: 36px;
         padding: 0 6px 0 10px;
         border-radius: 9px;
+        font-size: 14px;
+        font-weight: 500;
         color: var(--fg);
         position: relative;
       }
@@ -267,7 +330,23 @@
         border-radius: 2px;
         background: var(--accent);
       }
-      .tab.unloaded:not(.active) { color: var(--muted); }
+
+      /* Two tabs in split view: one item, divided the way they open. */
+      .pair { display: flex; border-radius: 9px; background: var(--hover); }
+      .pair:has(.active) { background: var(--active); color: var(--active-fg); box-shadow: var(--shadow); }
+      .pair .tab { flex: 1; min-width: 0; }
+      .pair .tab.active { background: none; box-shadow: none; }
+      .pair:has(.active) .tab { color: var(--active-fg); }
+      .pair:has(.active) .tab:not(.active) .title { opacity: 0.65; }
+      .pair .tab.split::after { display: none; }
+      .pair .tab + .tab::before { content: ""; position: absolute; background: var(--line); }
+      .pair.side .tab + .tab::before { left: 0; top: 9px; bottom: 9px; width: 1px; }
+      .pair.stacked { flex-direction: column; }
+      .pair.stacked .tab { flex: none; }
+      .pair.stacked .tab + .tab::before { left: 10px; right: 10px; top: 0; height: 1px; }
+      /* Half a row fits the title and one or two buttons. */
+      .pair.side .tab { padding-right: 4px; gap: 7px; }
+      .pair.side .tab .reset, .pair.side [data-unsplit].x.x, .pair.side .dev { display: none; }
       .tab .title { flex: 1; }
       .tab .x {
         width: 22px;
@@ -295,11 +374,6 @@
       }
       #url .dev { height: 18px; padding: 0 6px; font-size: 10px; }
       .tab:hover .dev { display: none; }
-
-      /* Pinned tabs that open together in split view. */
-      .paired { flex: none; display: grid; place-items: center; width: 22px; color: var(--muted); }
-      .paired svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.2; fill: none; }
-      .tab:hover .paired { display: none; }
       @media (prefers-color-scheme: dark) {
         .dev { color: hsl(45 85% 70%); background: hsl(0 0% 100% / 0.1); }
       }
@@ -311,11 +385,11 @@
         .tab .x:hover { background: hsl(0 0% 100% / 0.14); }
         .tab .x:active { background: hsl(0 0% 100% / 0.22); }
       }
-      .tab .x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; }
+      .tab .x svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
       .tab.moved .reset { display: grid; }
       .tab:not(.moved) .reset { display: none; }
 
-      .folder-head { font-weight: 500; }
+      .folder-head { font-weight: 600; }
       .folder-head .chev {
         width: 12px;
         height: 12px;
@@ -419,7 +493,7 @@
       #recording.prompt .rec-head { display: flex; align-items: center; gap: 8px; }
       #recording.prompt .rec-cancel { width: 22px; height: 22px; padding: 0; display: grid; place-items: center; background: none; color: var(--muted); }
       #recording.prompt .rec-cancel:hover { background: var(--hover); color: var(--active-fg); }
-      #recording.prompt .rec-cancel svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+      #recording.prompt .rec-cancel svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
       #recording.prompt .rec-tab { margin-top: -6px; font-size: 12px; font-weight: 500; color: var(--muted); }
       /* Undo the tray's own button look inside the segmented control. */
       #recording.prompt .seg button { flex: 1; height: 24px; padding: 0; background: none; }
@@ -828,10 +902,13 @@
     </div>
 
     <div id="toast"></div>
+    <div id="edge" class="no-drag" title="Drag to resize, double-click to reset"></div>
+    <div id="fav-card"></div>
     <div id="menu"></div>
     <div id="picker" role="dialog" aria-label="Space color"></div>
 
     <script src="common.js"></script>
+    <script src="google.js"></script>
     <script src="sidebar.js"></script>
   </body>
 </html>

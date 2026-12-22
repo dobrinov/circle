@@ -80,6 +80,11 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../ui/common.js"),
     ),
     (
+        "/google.js",
+        "text/javascript",
+        include_bytes!("../ui/google.js"),
+    ),
+    (
         "/sidebar.js",
         "text/javascript",
         include_bytes!("../ui/sidebar.js"),

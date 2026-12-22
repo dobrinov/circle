@@ -13,7 +13,15 @@ as you go; `cargo xtask release <version>` turns them into a release.
   *New Folder Inside* and *Move to Folder*. Deleting a folder moves what's in
   it up one level.
 - Pinned tabs remember their split view. Put two side by side and opening
-  either one opens both, also after a restart, until you separate them.
+  either one opens both, also after a restart, until you separate them. The
+  sidebar shows the two as one item, laid out the way they open.
+- Drag the sidebar's edge to make it wider or narrower; double-click it for the
+  usual width.
+- Drag the gap between two pages in split view to resize them; double-click it
+  for equal halves. Pinned pairs keep their sizes.
+- Gmail and Google Calendar favorites show your unread count and next meeting.
+  Point at one for the latest messages or upcoming events. Circle reads them
+  with the Google sign-in in your tabs and keeps them on your computer.
 - A Network tool (⌥⌘E, or Ctrl+Shift+E), next to the page and separate from
   DevTools. It tells GraphQL, REST and live connections apart: GraphQL shows
   operation names, formatted queries, variables, and errors even when the
@@ -45,11 +53,17 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Changed
 
+- Larger, darker text in the sidebar, and favorites that fill its width.
 - The macOS disk image opens to a styled window: drag Circle onto
   Applications, with an arrow showing where.
 
 ### Fixed
 
+- Gmail and Calendar favorites could get stuck on Google's advert pages when
+  signed out; they now go to the sign-in.
+- Websites were told that Circle is driven by a robot, so checks such as
+  Cloudflare's could refuse to let you in. Now only tabs an AI agent is using
+  say so.
 - In split view, the pages could appear in the opposite order to the one you
   dropped them in.
 - Favicons in the sidebar blinked while it opened or closed.

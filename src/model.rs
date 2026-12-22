@@ -83,6 +83,19 @@ pub struct SavedSplit {
     pub second: TabId,
     #[serde(default)]
     pub stacked: bool,
+    /// How much of the space the first tab gets, in thousandths.
+    #[serde(default = "even_share")]
+    pub share: u16,
+}
+
+/// How narrow and wide the sidebar can be dragged.
+pub const SIDEBAR_MIN: i32 = 200;
+pub const SIDEBAR_MAX: i32 = 480;
+
+pub const EVEN_SHARE: u16 = 500;
+
+fn even_share() -> u16 {
+    EVEN_SHARE
 }
 
 impl SavedSplit {
@@ -224,6 +237,9 @@ pub struct Session {
     pub next_id: u64,
     #[serde(default = "yes")]
     pub sidebar_visible: bool,
+    /// The sidebar's width in points, set by dragging its edge.
+    #[serde(default = "default_sidebar_width")]
+    pub sidebar_width: i32,
     /// Unpinned tabs idle for longer than this are archived (0 = never).
     #[serde(default = "default_archive_hours")]
     pub archive_after_hours: u64,
@@ -298,6 +314,10 @@ pub enum DevToolsDock {
     Window,
 }
 
+fn default_sidebar_width() -> i32 {
+    crate::views::SIDEBAR_WIDTH
+}
+
 fn default_devtools_width() -> i32 {
     480
 }
@@ -338,6 +358,7 @@ impl Default for Session {
             archive: Vec::new(),
             next_id: 1,
             sidebar_visible: true,
+            sidebar_width: default_sidebar_width(),
             archive_after_hours: default_archive_hours(),
             search_url: default_search(),
             grants: BTreeMap::new(),
@@ -397,6 +418,8 @@ impl Session {
             .unwrap_or(0);
         session.next_id = session.next_id.max(max_id + 1);
         session.spaces.iter_mut().for_each(Space::repair);
+        session.use_direct_urls();
+        session.sidebar_width = session.sidebar_width.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
         session
     }
 
@@ -519,7 +542,7 @@ impl Session {
 
     /// Remembers that two pinned tabs of one space open together, replacing
     /// other split views they were in. Other tabs aren't remembered.
-    pub fn save_split(&mut self, first: TabId, second: TabId, stacked: bool) {
+    pub fn save_split(&mut self, first: TabId, second: TabId, stacked: bool, share: u16) {
         let (Some(Location::Pinned(a, _)), Some(Location::Pinned(b, _))) =
             (self.locate(first), self.locate(second))
         else {
@@ -534,12 +557,48 @@ impl Session {
             first,
             second,
             stacked,
+            share,
         });
     }
 
     /// The remembered split view a tab opens in.
     pub fn split_of(&self, id: TabId) -> Option<SavedSplit> {
         self.spaces.iter().find_map(|s| s.split_of(id))
+    }
+
+    /// Puts the tab `id` opens with in split view right next to it, in the
+    /// same folder: the sidebar shows them as one.
+    pub fn gather_split(&mut self, id: TabId) {
+        let (Some(split), Some(Location::Pinned(space, _))) = (self.split_of(id), self.locate(id))
+        else {
+            return;
+        };
+        let partner = if split.first == id { split.second } else { split.first };
+        let pinned = &mut self.spaces[space].pinned;
+        let Some(from) = pinned.iter().position(|t| t.id == partner) else {
+            return;
+        };
+        let mut tab = pinned.remove(from);
+        let at = pinned.iter().position(|t| t.id == id).unwrap_or(0);
+        tab.folder = pinned[at].folder;
+        pinned.insert(if split.first == id { at + 1 } else { at }, tab);
+    }
+
+    /// Favorites and pinned tabs kept as gmail.com and the like go straight
+    /// to the app (see `google::direct_url`).
+    fn use_direct_urls(&mut self) {
+        let pinned = self.spaces.iter_mut().flat_map(|s| s.pinned.iter_mut());
+        for tab in self.favorites.iter_mut().chain(pinned) {
+            let Some(direct) = tab.home_url.as_deref().and_then(crate::google::direct_url) else {
+                continue;
+            };
+            if crate::google::direct_url(&tab.url).is_some()
+                || crate::google::sign_in_url(direct, &tab.url).is_some()
+            {
+                tab.url = direct.to_owned();
+            }
+            tab.home_url = Some(direct.to_owned());
+        }
     }
 
     pub fn forget_split(&mut self, split: SavedSplit) {
@@ -946,26 +1005,45 @@ mod tests {
             })
             .collect();
         // Only pinned tabs.
-        s.save_split(ids[0], ids[1], false);
+        s.save_split(ids[0], ids[1], false, EVEN_SHARE);
         assert_eq!(s.split_of(ids[0]), None);
         for id in &ids {
             s.move_tab(*id, Section::Pinned, 0, 99);
         }
-        s.save_split(ids[0], ids[1], true);
+        s.save_split(ids[0], ids[1], true, 366);
         let split = s.split_of(ids[1]).unwrap();
         assert_eq!(
-            (split.first, split.second, split.stacked),
-            (ids[0], ids[1], true)
+            (split.first, split.second, split.stacked, split.share),
+            (ids[0], ids[1], true, 366)
         );
         // It survives saving, and moving a tab around the pinned list.
         let mut s: Session = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         s.move_tab(ids[0], Section::Pinned, 0, 2);
         assert_eq!(s.split_of(ids[0]), Some(split));
+        // The two sit together, in order, wherever either is moved.
+        let folder = s.add_folder(0, "Work", None);
+        s.move_to_folder(ids[1], Some(folder));
+        s.gather_split(ids[1]);
+        assert_eq!(s.tab(ids[0]).unwrap().folder, Some(folder));
+        let at = |s: &Session, id| s.spaces[0].pinned.iter().position(|t| t.id == id).unwrap();
+        assert_eq!(at(&s, ids[0]) + 1, at(&s, ids[1]));
         // A tab is in one split at a time; unpinning ends it.
-        s.save_split(ids[1], ids[2], false);
+        s.save_split(ids[1], ids[2], false, EVEN_SHARE);
         assert_eq!(s.split_of(ids[0]), None);
         s.move_tab(ids[2], Section::Today, 0, 0);
         assert_eq!(s.split_of(ids[1]), None);
+    }
+
+    #[test]
+    fn short_google_addresses_become_direct() {
+        let mut s = Session::default();
+        let mut tab = s.new_tab("https://workspace.google.com/intl/en-US/gmail/");
+        tab.home_url = Some("https://gmail.com".into());
+        s.favorites.push(tab);
+        s.use_direct_urls();
+        let direct = "https://mail.google.com/mail/u/0/";
+        assert_eq!(s.favorites[0].url, direct);
+        assert_eq!(s.favorites[0].home_url.as_deref(), Some(direct));
     }
 
     #[test]

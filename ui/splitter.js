@@ -3,7 +3,9 @@
   // DevTools from that (and moves this overlay along with the gap).
   const body = document.body;
   let start = null;
-  const grip = (phase, dx = 0, dy = 0) => circle.send({ cmd: "devtools_grip", phase, dx, dy });
+  // The same handle sits between two pages in split view (?split).
+  const split = location.search === "?split";
+  const grip = (phase, dx = 0, dy = 0) => circle.send({ cmd: split ? "split_grip" : "devtools_grip", phase, dx, dy });
   const fit = () => {
     const col = innerWidth < innerHeight;
     body.className = (col ? "col" : "row") + (start ? " dragging" : "");
@@ -28,4 +30,15 @@
   };
   document.documentElement.addEventListener("pointerup", end);
   document.documentElement.addEventListener("pointercancel", end);
+  if (split) {
+    document.documentElement.title = "Drag to resize, double-click for equal halves";
+    document.documentElement.addEventListener("dblclick", () => grip("reset"));
+    // Dev servers' striped frame, which this covers in the gap.
+    window.stripes = (color) => {
+      document.documentElement.style.background = color
+        ? `repeating-linear-gradient(135deg, ${color} 0 4.24px, transparent 4.24px 8.48px)`
+        : "";
+    };
+    circle.send({ cmd: "ready", from: "splitgrip" });
+  }
 })();
