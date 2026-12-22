@@ -34,9 +34,10 @@
     document.documentElement.title = "Drag to resize, double-click for equal halves";
     document.documentElement.addEventListener("dblclick", () => grip("reset"));
     // Dev servers' striped frame, which this covers in the gap.
-    window.stripes = (color) => {
+    // `shift` lines them up with the frame's, which start at the window's corner.
+    window.stripes = (color, shift = 0) => {
       document.documentElement.style.background = color
-        ? `repeating-linear-gradient(135deg, ${color} 0 4.24px, transparent 4.24px 8.48px)`
+        ? `repeating-linear-gradient(135deg, ${color} 0 4.243px, transparent 4.243px 8.485px) -${shift}px 0 / calc(100% + 12px) 100%`
         : "";
     };
     circle.send({ cmd: "ready", from: "splitgrip" });

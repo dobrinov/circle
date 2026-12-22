@@ -71,6 +71,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
   say so.
 - In split view, the pages could appear in the opposite order to the one you
   dropped them in.
+- The stripes around pages from a dev server slid along when the sidebar opened
+  or closed.
 - Favicons in the sidebar blinked while it opened or closed.
 - With no tab open, resizing the window left the old frame drawn across the
   start page.

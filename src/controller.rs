@@ -2763,7 +2763,9 @@ impl Controller {
                 .any(|tab| is_local_url(&tab.url));
         let stripes = if local {
             let color = stripe_color(self.session.space().hue, self.dark) & 0x00FF_FFFF;
-            format!("\"#{color:06x}\"")
+            // Where the window's stripes are at this corner of the handle.
+            let shift = (bounds.x + bounds.y - content.y - content.height).rem_euclid(12);
+            format!("\"#{color:06x}\", {shift}")
         } else {
             "null".to_owned()
         };

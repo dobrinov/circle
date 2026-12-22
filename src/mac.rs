@@ -203,11 +203,21 @@ fn cg_color(argb: u32) -> CFRetained<CGColor> {
     CGColor::new_srgb(channel(16), channel(8), channel(0), channel(24))
 }
 
-/// Diagonal stripes covering a `width` × `height` box.
-fn stripes_path(width: f64, height: f64) -> CFRetained<CGMutablePath> {
-    const STRIPE: f64 = 6.0;
+/// How wide each diagonal stripe is, measured along an edge.
+const STRIPE: f64 = 6.0;
+
+/// Where a box's first stripe starts, left of the box. Stripes are laid out
+/// from the window's corner, not the box's, so they stay put while the box
+/// moves or resizes (as when the sidebar opens).
+fn first_stripe(origin: CGPoint, height: f64) -> f64 {
+    -height - (origin.x - origin.y - height).rem_euclid(2.0 * STRIPE)
+}
+
+/// Diagonal stripes covering a box of `size` at `origin` in the window.
+fn stripes_path(origin: CGPoint, size: CGSize) -> CFRetained<CGMutablePath> {
+    let (width, height) = (size.width, size.height);
     let path = CGMutablePath::new();
-    let mut x = -height;
+    let mut x = first_stripe(origin, height);
     while x < width {
         unsafe {
             CGMutablePath::move_to_point(Some(&path), std::ptr::null(), x, 0.0);
@@ -321,7 +331,7 @@ pub fn set_page_corners(
             if *local {
                 let bounds = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w, h));
                 stripes.setFrame(frame);
-                stripes.setPath(Some(&stripes_path(w, h)));
+                stripes.setPath(Some(&stripes_path(frame.origin, frame.size)));
                 stripes.setFillColor(Some(&stripes_color));
                 stripes.setOpacity(0.85);
                 stripes_mask.setFrame(bounds);
@@ -1129,7 +1139,7 @@ fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
 
 #[cfg(test)]
 mod tests {
-    use super::in_drag_region;
+    use super::*;
     use cef::{DraggableRegion, Rect};
 
     fn region(x: i32, y: i32, width: i32, height: i32, draggable: bool) -> DraggableRegion {
@@ -1141,6 +1151,17 @@ mod tests {
                 height,
             },
             draggable: draggable as _,
+        }
+    }
+
+    #[test]
+    fn stripes_stay_put_when_the_page_moves() {
+        // A page as the sidebar slides open, and one in a split.
+        for (x, y, height) in [(0.0, 0.0, 700.0), (97.0, 0.0, 700.0), (244.0, 5.0, 431.0)] {
+            let start = first_stripe(CGPoint::new(x, y), height);
+            assert!(start <= -height && start > -height - 2.0 * STRIPE);
+            // In the window, stripes start a whole number of periods from its corner.
+            assert_eq!((start + x - y).rem_euclid(2.0 * STRIPE), 0.0);
         }
     }
 
