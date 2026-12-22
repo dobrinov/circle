@@ -26,6 +26,8 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # A stuck step should fail, not run into GitHub's 6-hour limit.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -118,6 +120,9 @@ jobs:
           password="$(openssl rand -hex 24)"
           echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
           security create-keychain -p "$password" build.keychain
+          # By default it locks after 5 minutes. The tests can outlast that,
+          # and codesign then waits forever for someone to type the password.
+          security set-keychain-settings build.keychain
           security default-keychain -s build.keychain
           security unlock-keychain -p "$password" build.keychain
           security import "$RUNNER_TEMP/cert.p12" -k build.keychain -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
