@@ -16,7 +16,7 @@ Written in Rust on top of Chromium via the
 - **Spaces** — separate sets of pinned and today tabs, each with its own color;
   switch with the dots, `Ctrl+1…9` (macOS) / `Alt+1…9`, `⌘⌥←/→`, or a two-finger swipe on the sidebar
 - **Pinned tabs** that remember their home page; closing one unloads and resets it
-- **Folders** for pinned tabs: collapsible, created from a space's ••• menu or a
+- **Folders** for pinned tabs: collapsible, nested as deep as you like, created from a space's ••• menu or a
   tab's right-click menu; drag tabs in and out
 - **Rename tabs**: double-click a tab's title (or right-click › Rename…); the
   page title is used until you do
@@ -24,7 +24,8 @@ Written in Rust on top of Chromium via the
 - **Command bar** (`⌘T`, `⌘L`): search, open URLs, jump to open tabs, reopen
   recently closed tabs and run commands
 - **Split view** (`⌘⇧=` or right-click → *Open in Split View*), side by side
-  or stacked (`⌘⇧-`, or *Open in Split View Below*)
+  or stacked (`⌘⇧-`, or *Open in Split View Below*). Two pinned tabs in split
+  view stay a pair: opening either one opens both, until you separate them
 - **Find in page** (`⌘F`), downloads list, site permission prompts in the sidebar
 - Drag tabs between favorites, pinned, today and other spaces; right-click for more
 - **Developer tools** (`⌥⌘I`, View › Developer, or right-click › Inspect Element),

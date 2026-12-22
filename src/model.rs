@@ -55,6 +55,9 @@ pub struct Space {
     /// Folders that group the space's pinned tabs.
     #[serde(default)]
     pub folders: Vec<Folder>,
+    /// Pinned tabs that open together in split view.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub splits: Vec<SavedSplit>,
     /// A private space: its tabs use a memory-only browsing session and it
     /// is never saved, archived or recorded in history.
     #[serde(skip)]
@@ -67,6 +70,25 @@ pub struct Folder {
     pub name: String,
     #[serde(default)]
     pub collapsed: bool,
+    /// The folder this one is in, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<u64>,
+}
+
+/// Two pinned tabs that open together in split view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedSplit {
+    /// The left (or top) tab.
+    pub first: TabId,
+    pub second: TabId,
+    #[serde(default)]
+    pub stacked: bool,
+}
+
+impl SavedSplit {
+    pub fn has(&self, id: TabId) -> bool {
+        self.first == id || self.second == id
+    }
 }
 
 impl Tab {
@@ -77,11 +99,90 @@ impl Tab {
 }
 
 impl Space {
+    /// Folders in the order the sidebar shows their tabs: a folder's
+    /// subfolders come before its own tabs, so before the folder itself.
+    pub fn folders_inside_out(&self) -> Vec<&Folder> {
+        fn visit<'a>(space: &'a Space, parent: Option<u64>, out: &mut Vec<&'a Folder>) {
+            for folder in space.folders.iter().filter(|f| f.parent == parent) {
+                visit(space, Some(folder.id), out);
+                out.push(folder);
+            }
+        }
+        let mut folders = Vec::with_capacity(self.folders.len());
+        visit(self, None, &mut folders);
+        folders
+    }
+
+    /// Whether `folder` is `ancestor` or somewhere inside it.
+    fn folder_is_within(&self, folder: u64, ancestor: u64) -> bool {
+        let mut current = Some(folder);
+        // No chain is longer than the list, even in a damaged session.
+        for _ in 0..=self.folders.len() {
+            match current {
+                Some(id) if id == ancestor => return true,
+                Some(id) => {
+                    current = self
+                        .folders
+                        .iter()
+                        .find(|f| f.id == id)
+                        .and_then(|f| f.parent)
+                }
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// A folder's name with those it is in: "Payments › Staging".
+    pub fn folder_path(&self, folder: u64) -> String {
+        let mut names = Vec::new();
+        let mut current = Some(folder);
+        while let Some(f) = current.and_then(|id| self.folders.iter().find(|f| f.id == id)) {
+            names.insert(0, f.name.as_str());
+            current = f.parent;
+            if names.len() > self.folders.len() {
+                break;
+            }
+        }
+        names.join(" › ")
+    }
+
+    /// The split view a tab opens in, if it has one.
+    pub fn split_of(&self, id: TabId) -> Option<SavedSplit> {
+        self.splits.iter().copied().find(|s| s.has(id))
+    }
+
+    /// Forgets split views whose tabs aren't both pinned here any more.
+    fn prune_splits(&mut self) {
+        let pinned = &self.pinned;
+        self.splits.retain(|s| {
+            s.first != s.second
+                && [s.first, s.second]
+                    .iter()
+                    .all(|id| pinned.iter().any(|t| t.id == *id))
+        });
+    }
+
+    /// Makes a loaded space consistent: folders in a missing folder, or in
+    /// each other, would never show, so they move to the top level.
+    fn repair(&mut self) {
+        for i in 0..self.folders.len() {
+            let Some(parent) = self.folders[i].parent else {
+                continue;
+            };
+            let id = self.folders[i].id;
+            if !self.folders.iter().any(|f| f.id == parent) || self.folder_is_within(parent, id) {
+                self.folders[i].parent = None;
+            }
+        }
+        self.prune_splits();
+    }
+
     /// Pinned tabs in the order the sidebar shows them: folder by folder,
     /// then those outside any folder.
     pub fn pinned_in_display_order(&self) -> Vec<&Tab> {
         let mut tabs: Vec<&Tab> = Vec::with_capacity(self.pinned.len());
-        for folder in &self.folders {
+        for folder in self.folders_inside_out() {
             tabs.extend(self.pinned.iter().filter(|t| t.folder == Some(folder.id)));
         }
         tabs.extend(self.pinned.iter().filter(|t| {
@@ -295,6 +396,7 @@ impl Session {
             .max()
             .unwrap_or(0);
         session.next_id = session.next_id.max(max_id + 1);
+        session.spaces.iter_mut().for_each(Space::repair);
         session
     }
 
@@ -342,6 +444,7 @@ impl Session {
             tabs: Vec::new(),
             active: None,
             folders: Vec::new(),
+            splits: Vec::new(),
             private: false,
         });
         index
@@ -379,14 +482,70 @@ impl Session {
         })
     }
 
-    pub fn add_folder(&mut self, space: usize, name: &str) -> u64 {
+    /// Adds a folder to a space, inside `parent` if that is a folder there.
+    pub fn add_folder(&mut self, space: usize, name: &str, parent: Option<u64>) -> u64 {
         let id = self.alloc_id();
-        self.spaces[space].folders.push(Folder {
+        let space = &mut self.spaces[space];
+        let parent = parent.filter(|p| space.folders.iter().any(|f| f.id == *p));
+        space.folders.push(Folder {
             id,
             name: name.to_owned(),
             collapsed: false,
+            parent,
         });
         id
+    }
+
+    /// Moves a folder, with everything in it, into another folder of its
+    /// space (`None`: the top level), just before the folder `before` (or
+    /// last). A folder can't go inside itself.
+    pub fn move_folder(&mut self, id: u64, parent: Option<u64>, before: Option<u64>) {
+        let Some((si, from)) = self.locate_folder(id) else {
+            return;
+        };
+        let space = &mut self.spaces[si];
+        if let Some(parent) = parent
+            && (!space.folders.iter().any(|f| f.id == parent) || space.folder_is_within(parent, id))
+        {
+            return;
+        }
+        let mut folder = space.folders.remove(from);
+        folder.parent = parent;
+        let to = before
+            .and_then(|b| space.folders.iter().position(|f| f.id == b))
+            .unwrap_or(space.folders.len());
+        space.folders.insert(to, folder);
+    }
+
+    /// Remembers that two pinned tabs of one space open together, replacing
+    /// other split views they were in. Other tabs aren't remembered.
+    pub fn save_split(&mut self, first: TabId, second: TabId, stacked: bool) {
+        let (Some(Location::Pinned(a, _)), Some(Location::Pinned(b, _))) =
+            (self.locate(first), self.locate(second))
+        else {
+            return;
+        };
+        if a != b || first == second {
+            return;
+        }
+        let splits = &mut self.spaces[a].splits;
+        splits.retain(|s| !s.has(first) && !s.has(second));
+        splits.push(SavedSplit {
+            first,
+            second,
+            stacked,
+        });
+    }
+
+    /// The remembered split view a tab opens in.
+    pub fn split_of(&self, id: TabId) -> Option<SavedSplit> {
+        self.spaces.iter().find_map(|s| s.split_of(id))
+    }
+
+    pub fn forget_split(&mut self, split: SavedSplit) {
+        for space in &mut self.spaces {
+            space.splits.retain(|s| *s != split);
+        }
     }
 
     /// Moves a tab within its list so it sits just before `anchor` (or last).
@@ -407,16 +566,21 @@ impl Session {
         list.insert(to, tab);
     }
 
-    /// Removes a folder; its tabs stay pinned in the space.
+    /// Removes a folder; its tabs and subfolders move up to where it was.
     pub fn delete_folder(&mut self, folder: u64) {
         let Some((si, fi)) = self.locate_folder(folder) else {
             return;
         };
         let space = &mut self.spaces[si];
-        space.folders.remove(fi);
+        let parent = space.folders.remove(fi).parent;
+        for inner in &mut space.folders {
+            if inner.parent == Some(folder) {
+                inner.parent = parent;
+            }
+        }
         for tab in &mut space.pinned {
             if tab.folder == Some(folder) {
-                tab.folder = None;
+                tab.folder = parent;
             }
         }
     }
@@ -530,6 +694,7 @@ impl Session {
         };
         let index = index.min(list.len());
         list.insert(index, tab);
+        self.spaces.iter_mut().for_each(Space::prune_splits);
     }
 
     pub fn archive(&mut self, tab: &Tab) {
@@ -682,7 +847,7 @@ mod tests {
     fn folders_group_pinned_tabs() {
         let mut s = Session::default();
         let today = s.spaces[0].tabs[0].id;
-        let folder = s.add_folder(0, "Work");
+        let folder = s.add_folder(0, "Work", None);
         s.move_to_folder(today, Some(folder));
         // A today tab moved into a folder becomes pinned.
         assert_eq!(s.locate(today), Some(Location::Pinned(0, 0)));
@@ -705,6 +870,102 @@ mod tests {
         assert!(s.spaces[0].folders.is_empty());
         assert_eq!(s.tab(today).unwrap().folder, None);
         assert!(s.locate(today).is_some());
+    }
+
+    #[test]
+    fn folders_nest() {
+        let mut s = Session::default();
+        let outer = s.add_folder(0, "Payments", None);
+        let staging = s.add_folder(0, "Staging", Some(outer));
+        let production = s.add_folder(0, "Production", Some(outer));
+        let mut pin = |folder| {
+            let tab = s.new_tab("https://a.example/");
+            let id = tab.id;
+            s.spaces[0].pinned.push(tab);
+            s.move_to_folder(id, Some(folder));
+            id
+        };
+        let (own, deep) = (pin(outer), pin(staging));
+        let order = |s: &Session| -> Vec<_> {
+            s.spaces[0]
+                .pinned_in_display_order()
+                .iter()
+                .map(|t| t.id)
+                .collect()
+        };
+        // Subfolders come before a folder's own tabs.
+        assert_eq!(order(&s), vec![deep, own]);
+        assert_eq!(s.spaces[0].folder_path(staging), "Payments › Staging");
+
+        // Never inside itself, directly or further down.
+        s.move_folder(outer, Some(outer), None);
+        s.move_folder(outer, Some(staging), None);
+        assert_eq!(s.spaces[0].folders[0].parent, None);
+
+        // Reordering among siblings, and out to the top level.
+        s.move_folder(production, Some(outer), Some(staging));
+        let ids: Vec<_> = s.spaces[0].folders.iter().map(|f| f.id).collect();
+        assert_eq!(ids, vec![outer, production, staging]);
+        s.move_folder(production, None, None);
+        assert_eq!(s.spaces[0].folder_path(production), "Production");
+
+        // Deleting a middle folder moves its contents up one level.
+        s.move_folder(production, Some(staging), None);
+        s.delete_folder(staging);
+        assert_eq!(s.tab(deep).unwrap().folder, Some(outer));
+        assert_eq!(s.spaces[0].folder_path(production), "Payments › Production");
+    }
+
+    #[test]
+    fn damaged_folder_parents_are_repaired() {
+        let mut s = Session::default();
+        let a = s.add_folder(0, "A", None);
+        let b = s.add_folder(0, "B", Some(a));
+        let c = s.add_folder(0, "C", None);
+        s.spaces[0].folders[0].parent = Some(b); // a loop
+        s.spaces[0].folders[2].parent = Some(9999);
+        s.spaces[0].repair();
+        let mut shown: Vec<_> = s.spaces[0]
+            .folders_inside_out()
+            .iter()
+            .map(|f| f.id)
+            .collect();
+        shown.sort();
+        assert_eq!(shown, vec![a, b, c]);
+    }
+
+    #[test]
+    fn pinned_splits_are_remembered() {
+        let mut s = Session::default();
+        let ids: Vec<_> = (0..3)
+            .map(|_| {
+                let tab = s.new_tab("https://a.example/");
+                let id = tab.id;
+                s.spaces[0].tabs.push(tab);
+                id
+            })
+            .collect();
+        // Only pinned tabs.
+        s.save_split(ids[0], ids[1], false);
+        assert_eq!(s.split_of(ids[0]), None);
+        for id in &ids {
+            s.move_tab(*id, Section::Pinned, 0, 99);
+        }
+        s.save_split(ids[0], ids[1], true);
+        let split = s.split_of(ids[1]).unwrap();
+        assert_eq!(
+            (split.first, split.second, split.stacked),
+            (ids[0], ids[1], true)
+        );
+        // It survives saving, and moving a tab around the pinned list.
+        let mut s: Session = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        s.move_tab(ids[0], Section::Pinned, 0, 2);
+        assert_eq!(s.split_of(ids[0]), Some(split));
+        // A tab is in one split at a time; unpinning ends it.
+        s.save_split(ids[1], ids[2], false);
+        assert_eq!(s.split_of(ids[0]), None);
+        s.move_tab(ids[2], Section::Today, 0, 0);
+        assert_eq!(s.split_of(ids[1]), None);
     }
 
     #[test]

@@ -169,6 +169,10 @@ pub enum UiCmd {
         #[serde(default)]
         first: bool,
     },
+    /// Ends the split view a tab is in, or the one it is remembered in.
+    Unsplit {
+        id: TabId,
+    },
     /// A tab is being dragged from the sidebar (or the drag ended): offer to
     /// drop it into split view.
     TabDrag {
@@ -413,6 +417,17 @@ pub enum UiCmd {
         /// A tab to put in the new folder.
         #[serde(default)]
         tab: Option<TabId>,
+        /// The folder to make it in (with a tab: the tab's own folder).
+        #[serde(default)]
+        parent: Option<u64>,
+    },
+    /// Moves a folder into another one, or to the top level.
+    MoveFolder {
+        id: u64,
+        parent: Option<u64>,
+        /// Place the folder just before this one.
+        #[serde(default)]
+        before: Option<u64>,
     },
     RenameFolder {
         id: u64,
@@ -1568,6 +1583,7 @@ impl Controller {
                 self.place_split_drop();
                 self.split_with(id, stacked, first);
             }
+            UiCmd::Unsplit { id } => self.unsplit(id),
             UiCmd::TabDrag { id } => {
                 self.tab_drag = id;
                 self.place_split_drop();
@@ -1593,6 +1609,7 @@ impl Controller {
                 if before.is_some() {
                     self.session.place_before(id, before);
                 }
+                self.remember_split();
                 self.changed();
             }
             UiCmd::MoveToSpace { id, space } => {
@@ -1895,7 +1912,11 @@ impl Controller {
                 self.update_window_title();
                 self.changed();
             }
-            UiCmd::NewFolder { name, tab } => {
+            UiCmd::MoveFolder { id, parent, before } => {
+                self.session.move_folder(id, parent, before);
+                self.changed();
+            }
+            UiCmd::NewFolder { name, tab, parent } => {
                 let space = tab
                     .and_then(|t| match self.session.locate(t) {
                         Some(Location::Pinned(s, _) | Location::Today(s, _)) => Some(s),
@@ -1906,9 +1927,15 @@ impl Controller {
                     .filter(|n| !n.trim().is_empty())
                     .map(|n| n.trim().to_owned())
                     .unwrap_or_else(|| "New Folder".to_owned());
-                let folder = self.session.add_folder(space, &name);
+                let parent = tab.and_then(|t| self.session.tab(t)?.folder).or(parent);
+                let folder = self.session.add_folder(space, &name, parent);
+                // Show it, even if the folder it's in was closed.
+                if let Some((si, fi)) = parent.and_then(|p| self.session.locate_folder(p)) {
+                    self.session.spaces[si].folders[fi].collapsed = false;
+                }
                 if let Some(tab) = tab {
                     self.session.move_to_folder(tab, Some(folder));
+                    self.remember_split();
                 }
                 self.changed();
             }
@@ -1936,6 +1963,7 @@ impl Controller {
                 if folder.is_some() {
                     self.session.place_before(id, before);
                 }
+                self.remember_split();
                 self.changed();
             }
             UiCmd::Theme { dark } => {
@@ -1983,6 +2011,7 @@ impl Controller {
                         }
                         None => {}
                     }
+                    self.remember_split();
                     self.changed();
                 }
             }
@@ -2028,9 +2057,8 @@ impl Controller {
                 }
             }
             Action::Unsplit => {
-                if self.split.take().is_some() {
-                    self.layout_tabs();
-                    self.changed();
+                if let Some((id, _)) = self.split {
+                    self.unsplit(id);
                 }
             }
             Action::DuplicateTab => {
@@ -2042,8 +2070,8 @@ impl Controller {
                 }
             }
             Action::ToggleSplit => {
-                if self.split.take().is_some() {
-                    self.layout_tabs();
+                if let Some((id, _)) = self.split {
+                    self.unsplit(id);
                 } else if let Some(id) = active {
                     let order = self.tab_order();
                     let partner = self
@@ -2055,7 +2083,9 @@ impl Controller {
                     if let Some(partner) = partner {
                         self.split = Some((id, partner));
                         self.ensure_live(partner);
+                        self.remember_split();
                         self.layout_tabs();
+                        self.changed();
                     }
                 }
                 self.ui_dirty = true;
@@ -2063,7 +2093,9 @@ impl Controller {
             Action::ToggleSplitDirection => {
                 self.split_stacked = !self.split_stacked;
                 if self.split.is_some() {
+                    self.remember_split();
                     self.layout_tabs();
+                    self.changed();
                 } else {
                     // Not split yet: split in the new direction.
                     self.handle_action(Action::ToggleSplit);
@@ -2277,6 +2309,35 @@ impl Controller {
         self.split_stacked = stacked;
         self.ensure_live(id);
         self.ensure_live(partner);
+        self.remember_split();
+        self.layout_tabs();
+        self.changed();
+    }
+
+    /// Two pinned tabs shown in split view open together from then on.
+    fn remember_split(&mut self) {
+        if let Some((first, second)) = self.split {
+            self.session.save_split(first, second, self.split_stacked);
+        }
+    }
+
+    /// Ends the split view showing `id`; if none does, forgets the one the
+    /// tab would open in.
+    fn unsplit(&mut self, id: TabId) {
+        let saved = self.session.split_of(id);
+        match self.split {
+            Some((a, b)) if a == id || b == id => {
+                self.split = None;
+                if let Some(saved) = saved.filter(|s| s.has(a) && s.has(b)) {
+                    self.session.forget_split(saved);
+                }
+            }
+            _ => {
+                if let Some(saved) = saved {
+                    self.session.forget_split(saved);
+                }
+            }
+        }
         self.layout_tabs();
         self.changed();
     }
@@ -2465,6 +2526,16 @@ impl Controller {
         for (id, live) in &self.live {
             live.view.set_visible(shown.contains(id) as c_int);
         }
+        // The panel lays pages out in child order, which is the order they
+        // were opened in: put the left (or top) one first.
+        if let Some((first, second)) = self.split {
+            for id in [first, second] {
+                if let Some(live) = self.live.get(&id) {
+                    self.pages
+                        .reorder_child_view(Some(&mut View::from(&live.view)), -1);
+                }
+            }
+        }
         // No tab to show: the splash, focused so ⌘K works right away.
         let splash = shown.is_empty();
         if splash != (self.start.is_visible() != 0) {
@@ -2528,7 +2599,12 @@ impl Controller {
                     .values()
                     .chain(&self.network)
                     .filter(|view| view.is_visible() != 0)
-                    .map(|view| (offset(view.bounds(), content.x, content.y), inspecting_local)),
+                    .map(|view| {
+                        (
+                            offset(view.bounds(), content.x, content.y),
+                            inspecting_local,
+                        )
+                    }),
             );
             pages.retain(|(r, _)| r.width > 0 && r.height > 0);
             let gap = if self.fullscreen { 0.0 } else { GAP as f64 };
@@ -2557,6 +2633,15 @@ impl Controller {
         }
         if self.split.is_some_and(|(a, b)| a != id && b != id) {
             self.split = None;
+        }
+        // Pinned tabs that were put side by side open together.
+        if self.split.is_none()
+            && let Some(saved) = self.session.split_of(id)
+        {
+            self.split = Some((saved.first, saved.second));
+            self.split_stacked = saved.stacked;
+            self.ensure_live(saved.first);
+            self.ensure_live(saved.second);
         }
         if self.bug.is_some()
             && self.session.active_tab() != Some(id)
@@ -2646,10 +2731,20 @@ impl Controller {
             let url = tab.url.clone();
             self.bug_log("close tab", "", Some(&url));
         }
-        let was_active = self.session.active_tab() == Some(id);
-        self.destroy_live(id);
+        // Pinned tabs that open together also close together.
+        let mut closing = vec![id];
+        if let Some(split) = self.session.split_of(id) {
+            closing = vec![split.first, split.second];
+        }
+        let was_active = self
+            .session
+            .active_tab()
+            .is_some_and(|active| closing.contains(&active));
+        for id in &closing {
+            self.destroy_live(*id);
+        }
         for prompt in std::mem::take(&mut self.prompts) {
-            if prompt.request.tab == id {
+            if closing.contains(&prompt.request.tab) {
                 prompt.request.finish(false);
             } else {
                 self.prompts.push(prompt);
@@ -2666,19 +2761,21 @@ impl Controller {
             }
             // Pinned tabs and favorites are unloaded and reset, not removed.
             Location::Favorite(_) | Location::Pinned(..) => {
-                if let Some(tab) = self.session.tab_mut(id)
-                    && let Some(home) = tab.home_url.clone()
-                {
-                    tab.url = home;
+                for id in &closing {
+                    if let Some(tab) = self.session.tab_mut(*id)
+                        && let Some(home) = tab.home_url.clone()
+                    {
+                        tab.url = home;
+                    }
                 }
             }
         }
         for space in &mut self.session.spaces {
-            if space.active == Some(id) {
+            if space.active.is_some_and(|active| closing.contains(&active)) {
                 space.active = None;
             }
         }
-        self.mru.retain(|t| *t != id);
+        self.mru.retain(|t| !closing.contains(t));
         if was_active {
             let order = self.tab_order();
             let next = match location {
@@ -3807,9 +3904,10 @@ impl Controller {
                         .filter(|t| t.folder.is_none_or(|f| !s.folders.iter().any(|folder| folder.id == f)))
                         .map(|t| self.tab_json(t))
                         .collect::<Vec<_>>(),
+                    "splits": s.splits.iter().map(|p| [p.first, p.second]).collect::<Vec<_>>(),
                     "folders": s
-                        .folders
-                        .iter()
+                        .folders_inside_out()
+                        .into_iter()
                         .map(|f| {
                             let tabs: Vec<Value> = s
                                 .pinned
@@ -3817,7 +3915,7 @@ impl Controller {
                                 .filter(|t| t.folder == Some(f.id))
                                 .map(|t| self.tab_json(t))
                                 .collect();
-                            json!({ "id": f.id, "name": f.name, "collapsed": f.collapsed, "tabs": tabs })
+                            json!({ "id": f.id, "name": f.name, "collapsed": f.collapsed, "parent": f.parent, "tabs": tabs })
                         })
                         .collect::<Vec<_>>(),
                     "tabs": s.tabs.iter().map(|t| self.tab_json(t)).collect::<Vec<_>>(),
@@ -3989,7 +4087,7 @@ pub fn agent_tabs() -> Value {
                 entry["page_title"] = json!(t.title);
             }
             if let Some(folder) = t.folder.and_then(|f| c.session.locate_folder(f)) {
-                entry["folder"] = json!(c.session.spaces[folder.0].folders[folder.1].name);
+                entry["folder"] = json!(c.session.spaces[folder.0].folder_path(c.session.spaces[folder.0].folders[folder.1].id));
             }
             entry
         };

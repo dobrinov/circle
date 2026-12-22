@@ -9,6 +9,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Added
 
+- Folders can go inside folders: drag one onto another, or right-click it for
+  *New Folder Inside* and *Move to Folder*. Deleting a folder moves what's in
+  it up one level.
+- Pinned tabs remember their split view. Put two side by side and opening
+  either one opens both, also after a restart, until you separate them.
 - A Network tool (⌥⌘E, or Ctrl+Shift+E), next to the page and separate from
   DevTools. It tells GraphQL, REST and live connections apart: GraphQL shows
   operation names, formatted queries, variables, and errors even when the
@@ -45,6 +50,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Fixed
 
+- In split view, the pages could appear in the opposite order to the one you
+  dropped them in.
 - Favicons in the sidebar blinked while it opened or closed.
 - With no tab open, resizing the window left the old frame drawn across the
   start page.

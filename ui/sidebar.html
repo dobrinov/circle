@@ -295,6 +295,11 @@
       }
       #url .dev { height: 18px; padding: 0 6px; font-size: 10px; }
       .tab:hover .dev { display: none; }
+
+      /* Pinned tabs that open together in split view. */
+      .paired { flex: none; display: grid; place-items: center; width: 22px; color: var(--muted); }
+      .paired svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.2; fill: none; }
+      .tab:hover .paired { display: none; }
       @media (prefers-color-scheme: dark) {
         .dev { color: hsl(45 85% 70%); background: hsl(0 0% 100% / 0.1); }
       }

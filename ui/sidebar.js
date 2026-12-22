@@ -45,12 +45,24 @@
     return classes.join(" ");
   }
 
+  // Folders come as a flat list, each naming the folder it is in.
+  const subfolders = (parent) => space().folders.filter((f) => f.parent === parent);
+  const folderById = (id) => space().folders.find((f) => f.id === id);
+  const folderCount = (folder) =>
+    subfolders(folder.id).reduce((sum, f) => sum + folderCount(f), folder.tabs.length);
+  // Outer folders first, each followed by what is inside it.
+  const folderTree = (parent = null) => subfolders(parent).flatMap((f) => [f, ...folderTree(f.id)]);
+  const folderPath = (folder) =>
+    (folder.parent === null ? "" : `${folderPath(folderById(folder.parent))} › `) + folder.name;
+  // The pair a pinned tab opens with in split view, if any.
+  const savedSplit = (id) => space().splits.find((pair) => pair.includes(id));
+
   function folderBlock(folder) {
     return `<div class="folder ${folder.collapsed ? "collapsed" : ""}" data-folder="${folder.id}">
-      <div class="tab folder-head" data-folder-head="${folder.id}" title="${circle.esc(folder.name)}">
-        ${CHEVRON}${FOLDER_ICON}<span class="title ellipsis">${circle.esc(folder.name)}</span><span class="count">${folder.tabs.length || ""}</span>
+      <div class="tab folder-head" data-folder-head="${folder.id}" draggable="true" title="${circle.esc(folder.name)}">
+        ${CHEVRON}${FOLDER_ICON}<span class="title ellipsis">${circle.esc(folder.name)}</span><span class="count">${folderCount(folder) || ""}</span>
       </div>
-      <div class="folder-body" data-folder-body="${folder.id}">${folder.tabs.map((t) => tabRow(t, "pinned", folder.id)).join("")}</div>
+      <div class="folder-body" data-folder-body="${folder.id}">${subfolders(folder.id).map(folderBlock).join("")}${folder.tabs.map((t) => tabRow(t, "pinned", folder.id)).join("")}</div>
     </div>`;
   }
 
@@ -62,15 +74,20 @@
 
   function tabRow(tab, section, folder) {
     const leading = tab.loading && tab.live ? '<span class="spinner"></span>' : circle.icon(tab);
-    const unsplit = state.split && state.split.includes(tab.id)
-      ? `<button class="x" data-unsplit title="Separate split view">${UNSPLIT_ICON}</button>`
+    const pair = savedSplit(tab.id);
+    const partner = pair && tabById(pair.find((id) => id !== tab.id));
+    const paired = partner
+      ? `<span class="paired" title="Opens in split view with ${circle.esc(circle.title(partner))}">${UNSPLIT_ICON}</span>`
+      : "";
+    const unsplit = partner || (state.split && state.split.includes(tab.id))
+      ? `<button class="x" data-unsplit="${tab.id}" title="Separate split view">${UNSPLIT_ICON}</button>`
       : "";
     const reset = section === "pinned" ? `<button class="x reset" data-reset="${tab.id}" title="Back to pinned page">${RESET_ICON}</button>` : "";
     const closeTitle = section === "today" ? "Close" : "Unload";
     const tip = tab.renamed ? `${circle.title(tab)}\n${tab.page_title || ""}\n${tab.url}` : `${circle.title(tab)}\n${tab.url}`;
     return `<div class="tab ${tabClasses(tab)}" draggable="true" data-id="${tab.id}" data-section="${section}"${folder ? ` data-in-folder="${folder}"` : ""} title="${circle.esc(tip)}">
       ${leading}<span class="title ellipsis">${circle.esc(circle.shortTitle(tab))}</span>
-      ${circle.isLocal(tab.url) ? DEV_BADGE : ""}${unsplit}${reset}<button class="x" data-close="${tab.id}" title="${closeTitle}">${X_ICON}</button>
+      ${circle.isLocal(tab.url) ? DEV_BADGE : ""}${paired}${unsplit}${reset}<button class="x" data-close="${tab.id}" title="${closeTitle}">${X_ICON}</button>
     </div>`;
   }
 
@@ -213,7 +230,7 @@
 
     circle.html(
       $("pinned"),
-      current.folders.map(folderBlock).join("") + current.pinned.map((t) => tabRow(t, "pinned")).join(""),
+      subfolders(null).map(folderBlock).join("") + current.pinned.map((t) => tabRow(t, "pinned")).join(""),
     );
     const today = current.tabs.map((t) => tabRow(t, "today")).join("");
     circle.html($("today"), today);
@@ -316,7 +333,8 @@
       return;
     }
     if (event.target.closest("[data-bug-stop]")) return circle.send({ cmd: "bug_report_stop" });
-    if (event.target.closest("[data-unsplit]")) return circle.action("unsplit");
+    const unsplit = event.target.closest("[data-unsplit]");
+    if (unsplit) return circle.send({ cmd: "unsplit", id: Number(unsplit.dataset.unsplit) });
     const target = event.target.closest("[data-close],[data-reset],[data-allow],[data-deny],[data-space],[data-space-menu],[data-download],.tab,.fav");
     hideMenu();
     if (!target) return;
@@ -545,7 +563,7 @@
 
   function renameFolder(id) {
     const row = document.querySelector(`[data-folder-head="${id}"]`);
-    const folder = space().folders.find((f) => f.id === id);
+    const folder = folderById(id);
     if (row && folder) editTitle(row, folder.name, (name) => name && circle.send({ cmd: "rename_folder", id, name }));
   }
 
@@ -674,10 +692,19 @@
     const head = event.target.closest("[data-folder-head]");
     if (head) {
       const folder = Number(head.dataset.folderHead);
-      return showMenu(event, [
+      const { parent } = folderById(folder);
+      const move = (to) => () => circle.send({ cmd: "move_folder", id: folder, parent: to });
+      const inside = new Set([folder, ...folderTree(folder).map((f) => f.id)]);
+      const targets = folderTree().filter((f) => !inside.has(f.id) && f.id !== parent);
+      const items = [
         { text: "Rename…", run: () => renameFolder(folder) },
-        { text: "Delete Folder", run: () => circle.send({ cmd: "delete_folder", id: folder }) },
-      ]);
+        { text: "New Folder Inside", run: () => circle.send({ cmd: "new_folder", parent: folder }) },
+      ];
+      if (targets.length || parent !== null) items.push("-", { label: "Move to Folder" });
+      for (const f of targets) items.push({ text: folderPath(f), run: move(f.id) });
+      if (parent !== null) items.push({ text: "Move to Top Level", run: move(null) });
+      items.push("-", { text: "Delete Folder", run: () => circle.send({ cmd: "delete_folder", id: folder }) });
+      return showMenu(event, items);
     }
     const el = event.target.closest("[data-id]");
     if (!el) {
@@ -696,17 +723,17 @@
     if (section !== "pinned") items.push({ text: "Pin Tab", run: move("pinned", space().pinned.length) });
     if (section !== "today") items.push({ text: section === "favorites" ? "Remove from Favorites" : "Unpin Tab", run: move("today") });
     if (section !== "favorites") {
-      const folders = space().folders.filter((f) => f.id !== inFolder);
+      const folders = folderTree().filter((f) => f.id !== inFolder);
       items.push("-", { label: "Move to Folder" });
-      for (const f of folders) items.push({ text: f.name, run: () => circle.send({ cmd: "move_to_folder", id, folder: f.id }) });
+      for (const f of folders) items.push({ text: folderPath(f), run: () => circle.send({ cmd: "move_to_folder", id, folder: f.id }) });
       items.push({ text: "New Folder with Tab", run: () => circle.send({ cmd: "new_folder", tab: id }) });
       if (inFolder) items.push({ text: "Remove from Folder", run: () => circle.send({ cmd: "move_to_folder", id, folder: null }) });
     }
     items.push("-");
     items.push({ text: "Copy Link", run: () => circle.send({ cmd: "copy_url", id }) });
     items.push({ text: "Duplicate", run: () => circle.send({ cmd: "duplicate", id }) });
-    if (state.split && state.split.includes(id)) {
-      items.push({ text: "Separate Split View", run: () => circle.action("unsplit") });
+    if (savedSplit(id) || (state.split && state.split.includes(id))) {
+      items.push({ text: "Separate Split View", run: () => circle.send({ cmd: "unsplit", id }) });
     } else if (state.active && state.active !== id) {
       items.push({ text: "Open in Split View", run: () => circle.send({ cmd: "split", id }) });
       items.push({ text: "Open in Split View Below", run: () => circle.send({ cmd: "split", id, stacked: true }) });
@@ -740,6 +767,7 @@
   // ----- drag and drop -----------------------------------------------------
 
   let dragId = null;
+  let dragFolder = null; // a folder being dragged, instead of a tab
   let dropLine = null;
 
   const clearDrop = () => {
@@ -749,6 +777,15 @@
   };
 
   document.addEventListener("dragstart", (event) => {
+    const head = event.target.closest("[data-folder-head]");
+    if (head) {
+      busy = true;
+      dragFolder = Number(head.dataset.folderHead);
+      head.parentElement.classList.add("dragging");
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("application/x-circle-folder", String(dragFolder));
+      return;
+    }
     const el = event.target.closest("[data-id]");
     if (!el) return;
     busy = true;
@@ -764,6 +801,7 @@
   document.addEventListener("dragend", () => {
     if (dragId !== null) circle.send({ cmd: "tab_drag", id: null });
     dragId = null;
+    dragFolder = null;
     clearDrop();
     document.querySelectorAll(".dragging").forEach((el) => el.classList.remove("dragging"));
     flushPending();
@@ -778,6 +816,27 @@
       if (before) return i;
     }
     return children.length;
+  }
+
+  // Where a dragged folder would go: into `parent`, just before the folder
+  // element `before` (or last).
+  function folderDropPoint(event) {
+    const target = event.target.closest("[data-folder]");
+    if (!target) {
+      // Around the folders and loose tabs: last at the top level.
+      return event.target.closest("#pinned, #pinned-label") ? { parent: null, container: $("pinned") } : null;
+    }
+    if (target.closest(`[data-folder="${dragFolder}"]`)) return null; // itself
+    const id = Number(target.dataset.folder);
+    const head = event.target.closest("[data-folder-head]");
+    if (head) {
+      // The top of a folder's row is the gap above it; the rest is inside.
+      const r = head.getBoundingClientRect();
+      if (event.clientY < r.top + r.height * 0.35) {
+        return { parent: folderById(id).parent, before: target, container: target.parentElement };
+      }
+    }
+    return { parent: id, head: target.querySelector("[data-folder-head]") };
   }
 
   function dropPoint(event) {
@@ -801,6 +860,18 @@
   }
 
   document.addEventListener("dragover", (event) => {
+    if (dragFolder !== null) {
+      const point = folderDropPoint(event);
+      clearDrop();
+      if (!point) return;
+      event.preventDefault();
+      if (point.head) return point.head.classList.add("drop-target");
+      dropLine = document.createElement("div");
+      dropLine.className = "drop-line";
+      const after = point.before || point.container.querySelector(":scope > [data-id]");
+      point.container.insertBefore(dropLine, after);
+      return;
+    }
     if (dragId === null) return;
     const point = dropPoint(event);
     clearDrop();
@@ -825,6 +896,15 @@
   });
 
   document.addEventListener("drop", (event) => {
+    if (dragFolder !== null) {
+      event.preventDefault();
+      const point = folderDropPoint(event);
+      clearDrop();
+      if (!point) return;
+      const before = point.before ? Number(point.before.dataset.folder) : null;
+      circle.send({ cmd: "move_folder", id: dragFolder, parent: point.parent, before });
+      return;
+    }
     if (dragId === null) return;
     event.preventDefault();
     const point = dropPoint(event);
