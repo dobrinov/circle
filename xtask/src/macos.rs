@@ -331,11 +331,15 @@ pub fn package(options: &Options, app: &Path) -> Result<Vec<PathBuf>> {
         env::var("APPLE_APP_PASSWORD"),
         env::var("APPLE_TEAM_ID"),
     ) {
+        // Apple usually answers within minutes. Without a limit, a stalled
+        // submission would hold the build until the CI job itself is killed.
         run(Command::new("xcrun")
             .args([
                 "notarytool",
                 "submit",
                 "--wait",
+                "--timeout",
+                "30m",
                 "--apple-id",
                 &id,
                 "--password",
