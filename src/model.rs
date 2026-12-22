@@ -573,7 +573,11 @@ impl Session {
         else {
             return;
         };
-        let partner = if split.first == id { split.second } else { split.first };
+        let partner = if split.first == id {
+            split.second
+        } else {
+            split.first
+        };
         let pinned = &mut self.spaces[space].pinned;
         let Some(from) = pinned.iter().position(|t| t.id == partner) else {
             return;

@@ -1077,7 +1077,6 @@ pub fn hsl(hue: f64, saturation: f64, lightness: f64) -> u32 {
 
 /// The stripes around pages from a local dev server: a deeper shade of the
 /// frame's own color.
-#[cfg(target_os = "macos")]
 fn stripe_color(hue: u16, dark: bool) -> u32 {
     if dark {
         hsl(hue as f64, 0.24, 0.30)
@@ -1324,9 +1323,10 @@ impl Controller {
                     tab.url = url;
                 }
                 self.google_tab_changed(id);
-                let sign_in = self.session.tab(id).and_then(|tab| {
-                    crate::google::sign_in_url(tab.home_url.as_deref()?, &tab.url)
-                });
+                let sign_in = self
+                    .session
+                    .tab(id)
+                    .and_then(|tab| crate::google::sign_in_url(tab.home_url.as_deref()?, &tab.url));
                 if let Some(url) = sign_in {
                     self.navigate(id, &url);
                 }
@@ -2429,7 +2429,8 @@ impl Controller {
     /// Two pinned tabs shown in split view open together from then on.
     fn remember_split(&mut self) {
         if let Some((first, second)) = self.split {
-            self.session.save_split(first, second, self.split_stacked, self.split_share);
+            self.session
+                .save_split(first, second, self.split_stacked, self.split_share);
             // The tab you're on stays put; the other joins it.
             if let Some(active) = self.session.active_tab() {
                 self.session.gather_split(active);
@@ -3652,7 +3653,8 @@ impl Controller {
         // The frame is an even GAP on every side; while the sidebar is open it
         // takes the place of the left edge.
         let gap = if self.fullscreen { 0 } else { GAP };
-        let left = (gap as f64 * (1.0 - width / f64::from(self.session.sidebar_width))).round() as c_int;
+        let left =
+            (gap as f64 * (1.0 - width / f64::from(self.session.sidebar_width))).round() as c_int;
         // Docked DevTools sit next to (right) or below (bottom) the pages.
         let bottom = self.session.devtools_dock == DevToolsDock::Bottom;
         views::set_devtools_size(if bottom {

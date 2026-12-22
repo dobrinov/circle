@@ -296,8 +296,17 @@ fn is_plain_file_name(name: &str) -> bool {
 fn sha256_of(file: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
     let mut f = File::open(file).map_err(|e| e.to_string())?;
-    std::io::copy(&mut f, &mut hasher).map_err(|e| e.to_string())?;
-    Ok(format!("{:x}", hasher.finalize()))
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        match f.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&buffer[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    let hash = hasher.finalize();
+    Ok(hash.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// The code-signing check the installer repeats right before it swaps the
@@ -677,6 +686,25 @@ fn shell_quote(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hashes_files_like_sha256sum() {
+        let file = std::env::temp_dir().join(format!("circle-sha256-{}", std::process::id()));
+        let hash = |contents: &[u8]| {
+            std::fs::write(&file, contents).unwrap();
+            sha256_of(&file).unwrap()
+        };
+        let (short, long) = (hash(b"abc"), hash(&vec![b'a'; 1_000_000]));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(
+            short,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            long,
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+        );
+    }
 
     #[test]
     fn asset_names_stay_in_the_updates_folder() {

@@ -273,9 +273,21 @@ mod tests {
             ("Inbox - a@b.c - Acme Mail", inbox, Some(0)),
             // Still loading, a message, another view, another site.
             ("Gmail", inbox, None),
-            ("Lunch (2) - a@b.c - Gmail", "https://mail.google.com/mail/u/0/#inbox/FMfc", None),
-            ("Sent Mail - a@b.c - Gmail", "https://mail.google.com/mail/u/0/#sent", None),
-            ("Inbox (7) - a@b.c - Gmail", "https://example.com/#inbox", None),
+            (
+                "Lunch (2) - a@b.c - Gmail",
+                "https://mail.google.com/mail/u/0/#inbox/FMfc",
+                None,
+            ),
+            (
+                "Sent Mail - a@b.c - Gmail",
+                "https://mail.google.com/mail/u/0/#sent",
+                None,
+            ),
+            (
+                "Inbox (7) - a@b.c - Gmail",
+                "https://example.com/#inbox",
+                None,
+            ),
         ] {
             assert_eq!(unread_in_title(title, url), expected, "{title} {url}");
         }

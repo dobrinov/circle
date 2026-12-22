@@ -43,11 +43,11 @@ getrandom = "0.3"
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 gif = { version = "0.13", default-features = false, features = ["color_quant", "std"] }
 jpeg-decoder = { version = "0.3", default-features = false }
-sha2 = { version = "0.10", features = ["oid"] }
+sha2 = { version = "0.11", features = ["oid"] }
 aes-gcm = "0.10"
-rsa = { version = "0.9", default-features = false, features = ["std"] }
-p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+rsa = { version = "0.10", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

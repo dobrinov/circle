@@ -152,7 +152,11 @@ mod tests {
             press(PRIMARY | SHIFT, VK_OEM_PERIOD),
             Some(Action::EndPrivate)
         );
-        let network = if cfg!(target_os = "macos") { CMD | ALT } else { CTRL | SHIFT };
+        let network = if cfg!(target_os = "macos") {
+            CMD | ALT
+        } else {
+            CTRL | SHIFT
+        };
         assert_eq!(press(network, key('E')), Some(Action::Network));
         assert_eq!(press(0, key('T')), None);
     }

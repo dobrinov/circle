@@ -51,7 +51,8 @@ impl Controller {
     pub(super) fn poll_google(&mut self) {
         let accounts = self.google_accounts();
         let before = self.google.len();
-        self.google.retain(|account, _| accounts.contains_key(account));
+        self.google
+            .retain(|account, _| accounts.contains_key(account));
         if self.google.len() != before {
             self.push_google();
         }

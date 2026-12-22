@@ -564,8 +564,8 @@ pub fn verify_crx(bytes: &[u8]) -> Result<Crx<'_>, String> {
 }
 
 fn verify_rsa(key: &[u8], signature: &[u8], message: &[u8]) -> bool {
-    use rsa::{RsaPublicKey, pkcs1v15::Pkcs1v15Sign, pkcs8::DecodePublicKey};
-    let Ok(key) = RsaPublicKey::from_public_key_der(key) else {
+    use rsa::{PublicKey, pkcs1v15::Pkcs1v15Sign, pkcs8::DecodePublicKey};
+    let Ok(key) = PublicKey::from_public_key_der(key) else {
         return false;
     };
     key.verify(
@@ -911,6 +911,29 @@ mod tests {
         assert!(verify_crx(&fake).is_err());
     }
 
+    /// Made with `openssl dgst -sha256 -sign` and a throwaway P-256 key.
+    #[test]
+    fn checks_ecdsa_signatures() {
+        let bytes = |hex: &str| -> Vec<u8> {
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect()
+        };
+        let key = bytes(
+            "3059301306072a8648ce3d020106082a8648ce3d030107034200043c100f8cf84263aa91\
+             c363080e349e4d409a0abf98f7488284fa0971f121817c0f3d401415ba6e61e78514fe7c\
+             aa7a32551930392834b04a9d0a692bf7a89a17",
+        );
+        let signature = bytes(
+            "3045022100c0c15ba4ea475906d337e9d3ad93706937af143ca7167a5b4b3e78819a9cd2\
+             9d022065b75bb2ceec8367a69085e1acea377c0293bb7dd3d33977e64b9e28487a91a2",
+        );
+        assert!(verify_ecdsa(&key, &signature, b"Circle"));
+        assert!(!verify_ecdsa(&key, &signature, b"circle"));
+        assert!(!verify_ecdsa(&key, &signature[1..], b"Circle"));
+    }
+
     /// A real store download, if one is lying around (`CIRCLE_TEST_CRX`).
     #[test]
     fn verifies_a_store_package() {
@@ -920,6 +943,10 @@ mod tests {
         let mut bytes = fs::read(path).unwrap();
         let crx = verify_crx(&bytes).unwrap();
         assert!(is_id(&crx.id));
+        let dir = std::env::temp_dir().join(format!("circle-crx-{}", std::process::id()));
+        let unpacked = unpack(&crx, &dir).map(|(_, manifest)| manifest.name);
+        let _ = fs::remove_dir_all(&dir);
+        assert!(!unpacked.unwrap().is_empty());
         let last = bytes.len() - 1;
         bytes[last] ^= 1;
         assert!(verify_crx(&bytes).is_err());

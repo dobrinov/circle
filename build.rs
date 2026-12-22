@@ -9,8 +9,13 @@ fn main() {
     // the matching runtime files into the app bundle.
     if let Ok(cef_dir) = env::var("DEP_CEF_DLL_WRAPPER_CEF_DIR") {
         let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-        // OUT_DIR = <target>/<profile>/build/circle-<hash>/out
-        let profile_dir = out_dir.ancestors().nth(3).unwrap();
+        // OUT_DIR = <target>/<profile>/build/circle-<hash>/out, or since
+        // Rust 1.100 <target>/<profile>/build/circle/<hash>/out.
+        let profile_dir = out_dir
+            .ancestors()
+            .find(|dir| dir.ends_with("build"))
+            .and_then(|build| build.parent())
+            .expect("OUT_DIR isn't in a build directory");
         fs::write(profile_dir.join("cef-dir.txt"), &cef_dir).unwrap();
     }
 

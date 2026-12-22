@@ -233,9 +233,8 @@ fn dist(options: &Options) -> Result<Vec<PathBuf>> {
 fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     let command = args.next().unwrap_or_else(|| "help".into());
-    match command.as_str() {
-        "release" => return release::run(&args.collect::<Vec<_>>()),
-        _ => {}
+    if command == "release" {
+        return release::run(&args.collect::<Vec<_>>());
     }
     let mut options = Options {
         release: false,

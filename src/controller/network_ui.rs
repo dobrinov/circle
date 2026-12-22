@@ -92,13 +92,19 @@ impl Controller {
     pub(super) fn network_messages(&self, tab: TabId, batch: Vec<String>) {
         if let (Some(view), true) = (&self.network, self.network_cdp.contains_key(&tab)) {
             // Each message is a JSON object, which is also a JS expression.
-            run_js(view, &format!("circle.cdp&&circle.cdp({tab},[{}])", batch.join(",")));
+            run_js(
+                view,
+                &format!("circle.cdp&&circle.cdp({tab},[{}])", batch.join(",")),
+            );
         }
     }
 
     fn network_state(&self, tab: TabId, open: bool) {
         if let Some(view) = &self.network {
-            run_js(view, &format!("circle.cdpState&&circle.cdpState({tab},{open})"));
+            run_js(
+                view,
+                &format!("circle.cdpState&&circle.cdpState({tab},{open})"),
+            );
         }
     }
 

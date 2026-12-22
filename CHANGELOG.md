@@ -7,6 +7,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Security
+
+- Updated the libraries that check and unpack extensions, read web addresses
+  and handle encrypted data, which had known vulnerabilities.
+
 ### Added
 
 - Folders can go inside folders: drag one onto another, or right-click it for
