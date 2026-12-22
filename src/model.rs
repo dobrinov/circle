@@ -89,7 +89,7 @@ pub struct SavedSplit {
 }
 
 /// How narrow and wide the sidebar can be dragged.
-pub const SIDEBAR_MIN: i32 = 200;
+pub const SIDEBAR_MIN: i32 = 220;
 pub const SIDEBAR_MAX: i32 = 480;
 
 pub const EVEN_SHARE: u16 = 500;
