@@ -46,6 +46,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 ### Fixed
 
 - Favicons in the sidebar blinked while it opened or closed.
+- With no tab open, resizing the window left the old frame drawn across the
+  start page.
 
 ## [0.1.3] - 2026-10-27
 

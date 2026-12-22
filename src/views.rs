@@ -128,7 +128,7 @@ wrap_browser_view_delegate! {
 
     impl ViewDelegate {
         fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
-            if let Role::Tab(_) | Role::DevTools(_) | Role::Network = self.role {
+            if let Role::Tab(_) | Role::Start | Role::DevTools(_) | Role::Network = self.role {
                 controller::dispatch(Cmd::PageLayout);
             }
         }
