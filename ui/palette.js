@@ -18,7 +18,9 @@
   let mode = null;
   let items = [];
   // History matches for the current query, fetched as the user types.
-  let historyHits = { query: null, visits: [] };
+  let historyHits = { query: null, visits: [], best: [] };
+  // Settles once the history matches for what is typed are in.
+  let historyLoading = null;
   let selected = 0;
   let openedAt = 0;
   let lastHeight = 0;
@@ -111,7 +113,7 @@
     input.select();
     selected = 0;
     refresh();
-    fetchHistory();
+    fetchHistory()?.then(refresh);
     if (mode === "find" && input.value) circle.send({ cmd: "find", text: input.value });
   };
 
@@ -287,6 +289,7 @@
     // A tab whose title or site starts with the query is probably where
     // the person wants to go: it becomes the top hit.
     const q = query.toLowerCase();
+    const history = [];
     // Best first: the site starts with the query, then the title, then any
     // word of the title.
     const strength = (t) => {
@@ -296,9 +299,57 @@
       return title.split(/[\s\-–—/|:·]+/).some((w) => w.startsWith(q)) ? 1 : 0;
     };
     const best = matches.reduce((a, t) => (strength(t) > (a ? strength(a) : 0) ? t : a), null);
-    const top = spotlight && query && !looksLikeUrl(query) ? best : null;
+    // In Spotlight, a site or page from history beats searching the web, and
+    // completes an address that is still being typed. A tab that matches as
+    // well wins, being open already.
+    const historyItem = (v, kind) => ({
+      kind,
+      glyph: GLYPHS.history,
+      title: v.title || circle.host(v.url) || v.url,
+      meta: kind === "top" ? address(v.url) : [circle.host(v.url), when(v.at)].filter(Boolean).join(" · "),
+      hint: newTab ? "New tab" : "Open",
+      run: () => circle.send({ cmd: "navigate", input: v.url, new_tab: newTab }),
+      runNewTab: () => circle.send({ cmd: "navigate", input: v.url, new_tab: true }),
+    });
+    const isAddress = looksLikeUrl(query);
+    const known = spotlight && historyHits.query === query ? historyHits.best.filter((v) => v.url !== state.nav.url) : [];
+    // An address typed with its scheme, or that of the page on screen, is
+    // meant as it is.
+    const literal = isAddress && (/^[a-z][a-z0-9+.-]*:\/\//i.test(query) || address(state.nav.url || "").toLowerCase() === address(q));
+    const visited = literal ? undefined : known.find((v) => !isAddress || v.strength >= 3);
+    const tabHit = spotlight && query && !isAddress ? best : null;
+    let top = null;
+    let topVisit = null;
+    if (visited && visited.strength > (tabHit ? strength(tabHit) : 0)) {
+      // Already open: switch to it.
+      top = tabs.find((t) => t.url === visited.url) || null;
+      if (!top) topVisit = visited;
+    } else {
+      top = tabHit;
+    }
     if (top) out.push({ group: "Top hit" }, tabItem(top, "top"));
+    else if (topVisit) out.push({ group: "Top hit" }, historyItem(topVisit, "top"));
     else if (go) out.push({ ...go, kind: "top" });
+    // What was typed stays one step away when it was completed.
+    const goNext = isAddress && (top || topVisit);
+    if (goNext) out.push({ group: "Go to" }, { ...go, meta: "" });
+
+    const closedCount = mode === "edit" ? 0 : query ? 4 : 5;
+    const closedShown = closed.filter((a) => a.url !== topVisit?.url).slice(0, closedCount);
+    if (historyHits.query === query && mode !== "edit") {
+      // One entry per page, skipping pages offered elsewhere in the list.
+      const shown = new Set([...openUrls, ...closedShown.map((a) => a.url), topVisit?.url]);
+      const pages = [];
+      for (const v of [...known, ...historyHits.visits]) {
+        if (shown.has(v.url)) continue;
+        shown.add(v.url);
+        pages.push(v);
+        if (pages.length === 5) break;
+      }
+      history.push(...pages.map((v) => historyItem(v)));
+    }
+    // Spotlight shows them right away; the command bar after everything else.
+    if (spotlight && history.length) out.push({ group: "History" }, ...history);
 
     const rest = matches.filter((t) => t !== top).slice(0, 6);
     if (rest.length) out.push({ group: "Open tabs" }, ...rest.map((t) => tabItem(t)));
@@ -312,35 +363,18 @@
     if (commands.length) out.push({ group: "Commands" });
     for (const [name, run] of commands.slice(0, 5)) out.push({ glyph: GLYPHS.cmd, title: name, hint: "Run", run: () => (close(), run()) });
 
-    const closedCount = mode === "edit" ? 0 : query ? 4 : 5;
-    if (closed.length && closedCount) out.push({ group: "Recently closed" }, ...closed.slice(0, closedCount).map(closedItem));
+    if (closedShown.length) out.push({ group: "Recently closed" }, ...closedShown.map(closedItem));
 
-    if (historyHits.query === query && mode !== "edit") {
-      // One entry per page, skipping pages already offered above.
-      const shown = new Set([...openUrls, ...closed.slice(0, closedCount).map((a) => a.url)]);
-      const visited = [];
-      for (const v of historyHits.visits) {
-        if (shown.has(v.url)) continue;
-        shown.add(v.url);
-        visited.push(v);
-        if (visited.length === 5) break;
-      }
-      if (visited.length) out.push({ group: "History" });
-      for (const v of visited) {
-        out.push({
-          glyph: GLYPHS.history,
-          title: v.title || circle.host(v.url) || v.url,
-          meta: [circle.host(v.url), when(v.at)].filter(Boolean).join(" · "),
-          hint: newTab ? "New tab" : "Open",
-          run: () => circle.send({ cmd: "navigate", input: v.url, new_tab: newTab }),
-          runNewTab: () => circle.send({ cmd: "navigate", input: v.url, new_tab: true }),
-        });
-      }
-    }
+    if (!spotlight && history.length) out.push({ group: "History" }, ...history);
 
     // A search or address that isn't the top hit goes last.
-    if (go && top) out.push({ group: looksLikeUrl(query) ? "Go to" : "Search the web" }, { ...go, meta: "" });
+    if (go && (top || topVisit) && !goNext) out.push({ group: "Search the web" }, { ...go, meta: "" });
     return out;
+  }
+
+  // An address without the parts nobody types.
+  function address(url) {
+    return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
   }
 
   function when(seconds) {
@@ -475,24 +509,33 @@
   input.addEventListener("input", () => {
     selected = 0;
     if (mode === "find") circle.send({ cmd: "find", text: input.value });
-    refresh();
-    fetchHistory();
+    const loading = fetchHistory();
+    if (!loading) return refresh();
+    // The matches take a few milliseconds: drawing without them first would
+    // make the top hit flicker.
+    const late = setTimeout(refresh, 80);
+    loading.then(() => {
+      clearTimeout(late);
+      refresh();
+    });
   });
 
-  let historyTimer = null;
+  // Fetches the history matches for what is typed, if this mode shows them.
   function fetchHistory() {
-    clearTimeout(historyTimer);
+    historyLoading = null;
     const query = input.value.trim();
-    if (mode === "find" || mode === "edit" || !query) return;
-    historyTimer = setTimeout(async () => {
+    if (mode === "find" || mode === "edit" || !query) return null;
+    const loading = (async () => {
       try {
-        const res = await fetch(`circle://ui/api/history?${new URLSearchParams({ q: query, limit: 60 })}`);
-        const { visits } = await res.json();
-        if (input.value.trim() !== query || !mode) return;
-        historyHits = { query, visits };
-        refresh();
+        const params = new URLSearchParams({ q: query, limit: 60, best: mode === "spotlight" ? 8 : 0 });
+        const res = await fetch(`circle://ui/api/history?${params}`);
+        const { visits, best } = await res.json();
+        if (input.value.trim() === query && mode) historyHits = { query, visits, best };
       } catch {}
-    }, 60);
+      if (historyLoading === loading) historyLoading = null;
+    })();
+    historyLoading = loading;
+    return loading;
   }
 
   input.addEventListener("keydown", (event) => {
@@ -502,7 +545,19 @@
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (mode === "find") circle.send({ cmd: "find", text: input.value, backward: event.shiftKey });
-      else runSelected(event.metaKey || event.ctrlKey);
+      else {
+        // Typed and entered at once: run what the finished list has first.
+        const newTab = event.metaKey || event.ctrlKey;
+        const opened = openedAt;
+        if (!historyLoading) runSelected(newTab);
+        else {
+          Promise.race([historyLoading, new Promise((done) => setTimeout(done, 300))]).then(() => {
+            if (!mode || openedAt !== opened) return;
+            refresh();
+            runSelected(newTab);
+          });
+        }
+      }
     } else if (event.key === "ArrowDown" || (event.ctrlKey && event.key === "n")) {
       event.preventDefault();
       moveSelection(1);

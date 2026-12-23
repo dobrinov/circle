@@ -20,10 +20,18 @@ as you go; `cargo xtask release <version>` turns them into a release.
   sidebar, to Finder, another app or a page's upload field (macOS). The file is
   copied; the one in Downloads stays.
 
+### Changed
+
+- Spotlight puts sites and pages from your history first: type the start of a
+  site's name, or words from a page's title or address, and Enter goes there
+  rather than searching the web. Sites you use often and lately come first, and
+  the search is still in the list.
+
 ### Fixed
 
 - Closed tabs kept running in the background, so a video could go on playing
-  and pages kept using memory until Circle quit.
+  and pages kept using memory until Circle quit. Quitting then ended in a crash
+  report.
 - In DevTools, everything inside a right-click submenu did nothing: *Copy* ›
   *Copy outerHTML*, *Copy selector* or *Copy styles*, *Force state*, *Break on*
   and more.

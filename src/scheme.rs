@@ -311,7 +311,12 @@ wrap_scheme_handler_factory! {
                     .unwrap_or(200usize)
                     .min(1000);
                 let visits = crate::history::search(q, before, limit);
-                let body = serde_json::to_vec(&serde_json::json!({ "visits": visits }))
+                // Spotlight also asks for the best matches, whatever their age.
+                let best = match query.get("best").and_then(|n| n.parse().ok()) {
+                    Some(n) => crate::history::best(q, crate::model::now(), 20.min(n)),
+                    None => Vec::new(),
+                };
+                let body = serde_json::to_vec(&serde_json::json!({ "visits": visits, "best": best }))
                     .unwrap_or_default();
                 return response(200, "application/json", body);
             }
