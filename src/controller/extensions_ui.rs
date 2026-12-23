@@ -379,9 +379,7 @@ impl Controller {
             overlay.set_visible(0);
             overlay.destroy();
         }
-        if let Some(host) = popup.view.browser().and_then(|b| b.host()) {
-            host.close_browser(1);
-        }
+        self.close_page(popup.view);
         self.ui_dirty = true;
     }
 
@@ -810,14 +808,17 @@ impl Controller {
         }
     }
 
-    /// Asks for a folder with an unpacked extension (for developers).
-    pub(super) fn choose_unpacked_extension(&mut self) {
-        let host = self
-            .session
+    /// A browser to show a file dialog from.
+    pub(super) fn dialog_host(&self) -> Option<BrowserHost> {
+        self.session
             .active_tab()
             .and_then(|id| self.host(id))
-            .or_else(|| self.sidebar.browser().and_then(|b| b.host()));
-        let Some(host) = host else {
+            .or_else(|| self.sidebar.browser().and_then(|b| b.host()))
+    }
+
+    /// Asks for a folder with an unpacked extension (for developers).
+    pub(super) fn choose_unpacked_extension(&mut self) {
+        let Some(host) = self.dialog_host() else {
             return;
         };
         let mut callback = UnpackedChosen::new();

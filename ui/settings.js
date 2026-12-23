@@ -185,6 +185,33 @@
     const forget = event.target.closest("[data-forget-never]");
     if (forget) circle.send({ cmd: "password_forget_never", origin: forget.dataset.forgetNever });
   });
+  $("pw-import").addEventListener("click", () => circle.send({ cmd: "password_import" }));
+  $("pw-imported").addEventListener("click", (event) => {
+    const done = event.target.closest("[data-import-done]");
+    if (done) circle.send({ cmd: "password_import_done", delete: done.dataset.importDone === "delete" });
+  });
+  // How the last import went, and what to do with its file.
+  const drawImport = (result) => {
+    $("pw-imported").hidden = !result;
+    if (!result) return;
+    const file = circle.esc(result.file || "the file");
+    if (result.error) {
+      $("pw-imported").innerHTML = `<div class="label">Nothing was imported<small>${file}: ${circle.esc(result.error)}</small></div>
+        <div class="value"><button class="button" data-import-done="keep">OK</button></div>`;
+      return;
+    }
+    const { added, same, kept, skipped } = result.done;
+    const details = [
+      same && `${same} already saved.`,
+      kept && `${kept} saved here with a different password, which Circle kept.`,
+      skipped && `${skipped} skipped, with no website or no password.`,
+      result.delete_error
+        ? `Couldn't delete ${file}: ${circle.esc(result.delete_error)}`
+        : `Anyone who opens ${file} can read your passwords, so delete it once you're done with it.`,
+    ];
+    $("pw-imported").innerHTML = `<div class="label">${added === 1 ? "1 password" : `${added || "No new"} passwords`} imported<small>${details.filter(Boolean).join(" ")}</small></div>
+      <div class="value"><button class="button" data-import-done="keep">Keep File</button><button class="button danger" data-import-done="delete">Delete File</button></div>`;
+  };
   $("passwords-enabled").addEventListener("click", (e) => update({ passwords_enabled: e.target.getAttribute("aria-checked") !== "true" }));
   $("passwords-offer").addEventListener("click", (e) => update({ passwords_offer: e.target.getAttribute("aria-checked") !== "true" }));
 
@@ -324,6 +351,8 @@
     $("passwords-offer").disabled = s.passwords_enabled === false;
     $("passwords-error").hidden = !s.passwords_error;
     $("passwords-error").textContent = s.passwords_error ? `Saved passwords are unavailable: ${s.passwords_error}` : "";
+    $("pw-import").disabled = !!s.passwords_error;
+    drawImport(s.passwords_import);
     logins = s.passwords || [];
     if (s.revealed) shown[s.revealed.id] = s.revealed.password;
     if (s.copied !== undefined) {

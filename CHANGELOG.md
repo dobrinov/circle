@@ -7,6 +7,18 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- Import passwords from Apple's Passwords app, Chrome and other password
+  managers: Settings › Passwords takes the CSV file they export. Passwords
+  already saved in Circle stay as they are, and you can delete the file, which
+  isn't encrypted, right after.
+
+### Fixed
+
+- Closed tabs kept running in the background, so a video could go on playing
+  and pages kept using memory until Circle quit.
+
 ## [0.2.0] - 2026-12-23
 
 ### Security

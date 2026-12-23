@@ -277,6 +277,12 @@ pub enum UiCmd {
     PasswordForgetNever {
         origin: String,
     },
+    /// Settings: choose another password manager's export to import, then
+    /// delete that file or keep it.
+    PasswordImport,
+    PasswordImportDone {
+        delete: bool,
+    },
     /// The Chrome Web Store card's size, and its buttons.
     ExtCardSize {
         width: c_int,
@@ -642,6 +648,9 @@ pub enum Cmd {
     DevToolsLoaded(TabId),
     /// A tab's page finished loading (main frame).
     PageLoaded(TabId),
+    /// A page being closed has run its unload handlers (or had none), so its
+    /// view can go. Has the browser's id.
+    PageUnloaded(c_int),
     /// A page's password helper has news to collect.
     PasswordsPing(TabId),
     /// What a page's password helper collected, from its world `context`.
@@ -653,6 +662,8 @@ pub enum Cmd {
         copy: bool,
         ok: bool,
     },
+    /// The export to import passwords from was chosen.
+    PasswordFileChosen(PathBuf),
     /// The docked DevTools' resize grip is being dragged.
     DevToolsGrip(TabId, crate::client::GripDrag),
     /// Chromium loaded (or failed to load) an extension.
@@ -951,6 +962,8 @@ pub struct Controller {
     /// Saved passwords, opened on first use.
     vault: Option<crate::passwords::Vault>,
     vault_error: Option<String>,
+    /// The last import and how it went, until the person deals with its file.
+    password_import: Option<passwords_ui::Import>,
     /// The password suggestions or save prompt over the page.
     autofill: Option<(BrowserView, Option<OverlayController>)>,
     autofill_ready: bool,
@@ -998,6 +1011,9 @@ pub struct Controller {
     bug: Option<crate::bugreport::Session>,
     bug_result: Option<Value>,
     live: HashMap<TabId, Live>,
+    /// Views of closed tabs and extension popups whose pages are still
+    /// unloading, by browser id.
+    closing: HashMap<c_int, BrowserView>,
     mru: Vec<TabId>,
     split: Option<(TabId, TabId)>,
     /// Split view stacks the pages vertically instead of side by side.
@@ -1178,6 +1194,7 @@ impl Controller {
             devtools_drag_start: None,
             overlay: None,
             live: HashMap::new(),
+            closing: HashMap::new(),
             mru: Vec::new(),
             split: None,
             split_stacked: false,
@@ -1217,6 +1234,7 @@ impl Controller {
             recbar_size: (360, 48),
             vault: None,
             vault_error: None,
+            password_import: None,
             autofill: None,
             autofill_ready: false,
             autofill_size: (280, 60),
@@ -1553,9 +1571,11 @@ impl Controller {
                 }
             }
             Cmd::PageLoaded(tab) => self.inject_password_helper(tab),
+            Cmd::PageUnloaded(browser) => self.release_closed(browser),
             Cmd::PasswordsPing(tab) => self.collect_password_news(tab),
             Cmd::PasswordsNews(tab, context, events) => self.password_news(tab, context, events),
             Cmd::PasswordConfirmed { id, copy, ok } => self.password_confirmed(id, copy, ok),
+            Cmd::PasswordFileChosen(path) => self.import_passwords(path),
             Cmd::BrowserCreated(Role::ExtPopup, browser) => self.extension_popup_created(browser),
             Cmd::BrowserCreated(role, browser) => {
                 if let Role::Tab(id) = role
@@ -1776,6 +1796,8 @@ impl Controller {
                 }
                 self.push_settings();
             }
+            UiCmd::PasswordImport => self.choose_password_file(),
+            UiCmd::PasswordImportDone { delete } => self.finish_password_import(delete),
             UiCmd::PasswordForgetNever { origin } => {
                 if let Some(vault) = self.vault() {
                     let _ = vault.forget_never(&origin);
@@ -2631,13 +2653,37 @@ impl Controller {
         let Some(live) = self.live.remove(&id) else {
             return;
         };
-        if let Some(host) = live.view.browser().and_then(|b| b.host()) {
-            host.close_browser(1);
-        }
-        self.pages
-            .remove_child_view(Some(&mut View::from(&live.view)));
+        live.view.set_visible(0);
+        self.close_page(live.view);
         self.close_docked_devtools(id);
         self.content.layout();
+    }
+
+    /// Closes a page whose view is no longer shown. The view has to stay
+    /// until the page has run its unload handlers: Chromium abandons the
+    /// close if it goes earlier, and the page would run on, unseen.
+    fn close_page(&mut self, view: BrowserView) {
+        let browser = view.browser();
+        let Some((id, host)) = browser.and_then(|b| Some((b.identifier(), b.host()?))) else {
+            self.remove_page(&view);
+            return;
+        };
+        host.set_audio_muted(1);
+        self.closing.insert(id, view);
+        host.close_browser(1);
+    }
+
+    fn release_closed(&mut self, browser: c_int) {
+        if let Some(view) = self.closing.remove(&browser) {
+            self.remove_page(&view);
+        }
+    }
+
+    /// Takes a page out of the page area (an extension's popup isn't in it).
+    fn remove_page(&self, view: &BrowserView) {
+        if view.parent_view().is_some() {
+            self.pages.remove_child_view(Some(&mut View::from(view)));
+        }
     }
 
     fn layout_tabs(&mut self) {
@@ -3351,6 +3397,7 @@ impl Controller {
             "passwords": self.password_list(),
             "passwords_never": self.vault.as_ref().map(|v| v.never_list().to_vec()).unwrap_or_default(),
             "passwords_error": self.vault_error,
+            "passwords_import": self.password_import.as_ref().map(|i| i.json()),
             "update": self.update_json(),
             "extensions": self.extensions_settings_json(),
         })

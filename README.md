@@ -224,7 +224,7 @@ at the shape they'll be shown in.
 - Recordings capture the page itself (not the sidebar), only while its tab is
   shown. Chromium here has no H.264 encoder, so videos are AV1 MP4: they play in
   browsers, VLC and Windows, and in QuickTime on Macs with M3 or newer.
-- One window; no incognito, sync, extensions, password manager or autofill UI
+- One window; no sync between computers, and only sign-ins are filled in for you
   (Alloy style doesn't include Chrome's UI for these).
 - Find shows a match count but does not yet step the "active" match on the first search.
 - Windows and Linux builds are produced by CI; only macOS has been run by hand so far.

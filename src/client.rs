@@ -419,7 +419,13 @@ wrap_life_span_handler! {
         /// tab or a docked panel must not close it: Circle removes the view
         /// itself. Popups own their window, and during shutdown the main
         /// window is closing anyway.
-        fn do_close(&self, _browser: Option<&mut Browser>) -> c_int {
+        fn do_close(&self, browser: Option<&mut Browser>) -> c_int {
+            if let (Role::Tab(_) | Role::ExtPopup, Some(browser)) = (self.role, browser) {
+                // Later, as releasing the view destroys the browser that is
+                // calling this.
+                let id = browser.identifier();
+                crate::remote::run_on_ui(move || controller::dispatch(Cmd::PageUnloaded(id)));
+            }
             match self.role {
                 Role::Popup | Role::Stray => 0,
                 _ => (!controller::is_window_closing()) as c_int,

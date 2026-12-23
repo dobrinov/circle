@@ -9,6 +9,7 @@ use aes_gcm::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -72,6 +73,110 @@ pub struct Vault {
 pub fn origin_of(url: &str) -> Option<String> {
     let url = url::Url::parse(url).ok()?;
     matches!(url.scheme(), "https" | "http").then(|| url.origin().ascii_serialization())
+}
+
+/// A login read from another password manager's export.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Exported {
+    pub origin: String,
+    pub username: String,
+    pub password: String,
+}
+
+/// What an import did, in numbers of logins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Imported {
+    pub added: usize,
+    /// Already saved, with the same password.
+    pub same: usize,
+    /// Already saved with another password, which was kept.
+    pub kept: usize,
+    /// Rows with no website or no password, such as passkeys and app logins.
+    pub skipped: usize,
+}
+
+/// Reads the CSV that Apple Passwords, Chrome and other password managers
+/// export. Returns its logins and how many rows had nothing to import. The
+/// errors never quote the file, which is full of passwords.
+pub fn parse_export(text: &str) -> Result<(Vec<Exported>, usize), String> {
+    let mut rows = csv_rows(text.trim_start_matches('\u{feff}'))?.into_iter();
+    let header: Vec<String> = rows
+        .next()
+        .unwrap_or_default()
+        .iter()
+        .map(|name| name.trim().to_lowercase())
+        .collect();
+    let column = |names: &[&str]| header.iter().position(|h| names.contains(&h.as_str()));
+    let (Some(url), Some(username), Some(password)) = (
+        column(&["url", "website", "login_uri"]),
+        column(&["username", "login_username"]),
+        column(&["password", "login_password"]),
+    ) else {
+        return Err(
+            "that isn't a password export: it needs URL, Username and Password columns".into(),
+        );
+    };
+    let mut logins = Vec::new();
+    let mut skipped = 0;
+    for row in rows {
+        let field = |index: usize| row.get(index).map(String::as_str).unwrap_or("");
+        match exported_origin(field(url)) {
+            Some(origin) if !field(password).is_empty() => logins.push(Exported {
+                origin,
+                username: field(username).to_owned(),
+                password: field(password).to_owned(),
+            }),
+            _ => skipped += 1,
+        }
+    }
+    Ok((logins, skipped))
+}
+
+/// The origin of an exported website, which may be a bare `example.com`.
+fn exported_origin(website: &str) -> Option<String> {
+    let website = website.trim();
+    if website.is_empty() {
+        None
+    } else if website.contains("://") {
+        origin_of(website)
+    } else {
+        origin_of(&format!("https://{website}"))
+    }
+}
+
+/// Splits CSV (RFC 4180) into rows, leaving out blank lines. Quoted fields
+/// may hold commas, line breaks and doubled quotes.
+fn csv_rows(text: &str) -> Result<Vec<Vec<String>>, String> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                field.push('"');
+            }
+            '"' if quoted => quoted = false,
+            _ if quoted => field.push(c),
+            '"' if field.is_empty() => quoted = true,
+            ',' => row.push(std::mem::take(&mut field)),
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\n' | '\r' => {
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+            }
+            _ => field.push(c),
+        }
+    }
+    if quoted {
+        return Err("the file is cut off or damaged, so nothing was imported".into());
+    }
+    row.push(field);
+    rows.push(row);
+    rows.retain(|row| row.iter().any(|field| !field.is_empty()));
+    Ok(rows)
 }
 
 impl Vault {
@@ -188,6 +293,49 @@ impl Vault {
         };
         self.save()?;
         Ok(id)
+    }
+
+    /// Adds logins from another password manager. Saved ones always stay as
+    /// they are: an export can be older than what Circle has.
+    pub fn import(&mut self, logins: Vec<Exported>) -> Result<Imported, String> {
+        let now = crate::model::now();
+        let (count, next_id) = (self.contents.credentials.len(), self.contents.next_id);
+        let mut saved: HashMap<(String, String), String> = self
+            .contents
+            .credentials
+            .iter()
+            .map(|c| ((c.origin.clone(), c.username.clone()), c.password.clone()))
+            .collect();
+        let mut done = Imported::default();
+        for login in logins {
+            let key = (login.origin.clone(), login.username.clone());
+            match saved.get(&key) {
+                Some(password) if *password == login.password => done.same += 1,
+                Some(_) => done.kept += 1,
+                None => {
+                    saved.insert(key, login.password.clone());
+                    self.contents.next_id += 1;
+                    self.contents.credentials.push(Credential {
+                        id: self.contents.next_id,
+                        origin: login.origin,
+                        username: login.username,
+                        password: login.password,
+                        created: now,
+                        updated: now,
+                        used: 0,
+                    });
+                    done.added += 1;
+                }
+            }
+        }
+        if done.added > 0
+            && let Err(error) = self.save()
+        {
+            self.contents.credentials.truncate(count);
+            self.contents.next_id = next_id;
+            return Err(error);
+        }
+        Ok(done)
     }
 
     pub fn mark_used(&mut self, id: u64) {
@@ -431,6 +579,72 @@ mod tests {
         vault.never_save(site).unwrap();
         assert_eq!(vault.propose(site, "you", "x"), Proposal::Nothing);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exports_are_read_whatever_their_columns() {
+        let apple = "\u{feff}Title,URL,Username,Password,Notes,OTPAuth\r\n\
+            GitHub (octo),https://github.com/login,octo,\"a,\"\"b\"\"\",\"two\nlines\",\r\n\
+            Passkey,https://pass.example/,me,,,\r\n\
+            Wi-Fi,,,secret,,\r\n\
+            Bare,example.com,me, pw ,,\r\n";
+        let (logins, skipped) = parse_export(apple).unwrap();
+        let login = |origin: &str, username: &str, password: &str| Exported {
+            origin: origin.into(),
+            username: username.into(),
+            password: password.into(),
+        };
+        assert_eq!(
+            logins,
+            [
+                login("https://github.com", "octo", "a,\"b\""),
+                login("https://example.com", "me", " pw "),
+            ]
+        );
+        assert_eq!(skipped, 2);
+        let chrome = "name,url,username,password,note\n\
+            x,http://localhost:3000/a,me,pw,\n\
+            app,android://abc@com.example/,me,pw,";
+        assert_eq!(
+            parse_export(chrome).unwrap(),
+            (vec![login("http://localhost:3000", "me", "pw")], 1)
+        );
+        assert!(parse_export("").is_err());
+        assert!(parse_export("a,b\n1,2").is_err());
+        let cut = parse_export("url,username,password\nhttps://a.test,me,\"hunter2").unwrap_err();
+        assert!(!cut.contains("hunter2"));
+    }
+
+    #[test]
+    fn importing_adds_what_is_missing_and_replaces_nothing() {
+        let dir = temp_dir("import");
+        let mut vault = Vault::open(&dir).unwrap();
+        vault.save_login("https://a.test", "me", "newer").unwrap();
+        let (logins, _) = parse_export(
+            "url,username,password\nhttps://a.test,me,older\n\
+             https://a.test,you,one\nhttps://b.test,me,two\nhttps://b.test,me,two",
+        )
+        .unwrap();
+        let done = vault.import(logins.clone()).unwrap();
+        assert_eq!((done.added, done.same, done.kept), (2, 1, 1));
+        let again = vault.import(logins).unwrap();
+        assert_eq!((again.added, again.same, again.kept), (0, 3, 1));
+        let vault = Vault::open(&dir).unwrap();
+        assert_eq!(vault.all().len(), 3);
+        assert_eq!(vault.for_origin("https://b.test")[0].password, "two");
+        assert!(vault.all().iter().any(|c| c.password == "newer"));
+        assert!(vault.all().iter().all(|c| c.password != "older"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_import_changes_nothing() {
+        let dir = temp_dir("importfail");
+        let mut vault = Vault::open(&dir).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let (logins, _) = parse_export("url,username,password\nhttps://a.test,me,pw").unwrap();
+        assert!(vault.import(logins).is_err());
+        assert!(vault.all().is_empty());
     }
 
     #[test]

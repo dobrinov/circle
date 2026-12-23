@@ -322,6 +322,11 @@
               <div class="label">Offer to save passwords<small>After you sign in, Circle asks whether to save the password</small></div>
               <div class="value"><button class="switch" id="passwords-offer" role="switch" aria-label="Offer to save passwords"></button></div>
             </div>
+            <div class="row">
+              <div class="label">Import passwords<small>From a CSV file. In Apple's Passwords app, choose File › Export All Passwords. Chrome and most other password managers can export one too.</small></div>
+              <div class="value"><button class="button" id="pw-import">Choose File…</button></div>
+            </div>
+            <div class="row" id="pw-imported" role="status" hidden></div>
           </div>
           <p class="warn" id="passwords-error" hidden></p>
           <input class="pw-search" id="pw-search" type="search" placeholder="Search saved passwords" aria-label="Search saved passwords" spellcheck="false" autocomplete="off" />

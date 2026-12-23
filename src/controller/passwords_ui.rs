@@ -38,6 +38,52 @@ impl Autofill {
     }
 }
 
+/// Far more than any export; a bigger file was picked by mistake.
+const MAX_EXPORT_BYTES: u64 = 20 * 1024 * 1024;
+
+/// An import from another password manager's export.
+pub(super) struct Import {
+    file: PathBuf,
+    result: Result<passwords::Imported, String>,
+    /// Why the export couldn't be deleted.
+    delete_error: Option<String>,
+}
+
+impl Import {
+    /// For Settings.
+    pub(super) fn json(&self) -> Value {
+        let file = self.file.file_name().map(|n| n.to_string_lossy());
+        match &self.result {
+            Ok(done) => json!({ "file": file, "done": done, "delete_error": self.delete_error }),
+            Err(error) => json!({ "file": file, "error": error }),
+        }
+    }
+}
+
+/// The logins in an export, and how many rows had none.
+fn read_export(file: &Path) -> Result<(Vec<passwords::Exported>, usize), String> {
+    let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
+    if size > MAX_EXPORT_BYTES {
+        return Err("that file is too big to be a password export".into());
+    }
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    let text = String::from_utf8(bytes).map_err(|_| "that isn't a CSV text file".to_owned())?;
+    passwords::parse_export(&text)
+}
+
+wrap_run_file_dialog_callback! {
+    struct ExportChosen;
+
+    impl RunFileDialogCallback {
+        fn on_file_dialog_dismissed(&self, file_paths: Option<&mut CefStringList>) {
+            let first = file_paths.and_then(|paths| paths.clone().into_iter().next());
+            if let Some(path) = first {
+                dispatch(Cmd::PasswordFileChosen(PathBuf::from(path)));
+            }
+        }
+    }
+}
+
 /// Runs `expression` in the password helper's world of the browser's main
 /// frame, creating the world if needed; `done` gets the result's value and
 /// the world's execution context.
@@ -395,6 +441,55 @@ impl Controller {
             } else {
                 vault.save_login(&origin, &username, &password).map(|_| ())
             };
+        }
+        self.push_settings();
+    }
+
+    /// Asks for the CSV file another password manager exported.
+    pub(super) fn choose_password_file(&mut self) {
+        let Some(host) = self.dialog_host() else {
+            return;
+        };
+        let mut filters = CefStringList::new();
+        filters.append(".csv");
+        let mut callback = ExportChosen::new();
+        host.run_file_dialog(
+            FileDialogMode::OPEN,
+            Some(&CefString::from("Choose a password export")),
+            None,
+            Some(&mut filters),
+            Some(&mut callback),
+        );
+    }
+
+    pub(super) fn import_passwords(&mut self, file: PathBuf) {
+        let result = read_export(&file).and_then(|(logins, skipped)| {
+            let Some(vault) = self.vault() else {
+                return Err("saved passwords are unavailable".into());
+            };
+            let done = vault.import(logins)?;
+            Ok(passwords::Imported { skipped, ..done })
+        });
+        self.password_import = Some(Import {
+            file,
+            result,
+            delete_error: None,
+        });
+        self.push_settings();
+    }
+
+    /// Ends an import, deleting the export if asked: its passwords are
+    /// readable by anyone who opens it.
+    pub(super) fn finish_password_import(&mut self, delete: bool) {
+        if let Some(import) = &mut self.password_import
+            && delete
+            && import.result.is_ok()
+            && let Err(error) = std::fs::remove_file(&import.file)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            import.delete_error = Some(error.to_string());
+        } else {
+            self.password_import = None;
         }
         self.push_settings();
     }
