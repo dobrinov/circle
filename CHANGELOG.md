@@ -18,6 +18,9 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 - Closed tabs kept running in the background, so a video could go on playing
   and pages kept using memory until Circle quit.
+- In DevTools, everything inside a right-click submenu did nothing: *Copy* ›
+  *Copy outerHTML*, *Copy selector* or *Copy styles*, *Force state*, *Break on*
+  and more.
 
 ## [0.2.0] - 2026-12-23
 

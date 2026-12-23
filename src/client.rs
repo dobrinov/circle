@@ -994,6 +994,50 @@ wrap_drag_handler! {
 /// Our own context menu command ids start here (CEF's MENU_ID_USER_FIRST).
 const MENU_INSPECT: c_int = 26500;
 
+/// CEF adds this (its MENU_ID_CUSTOM_FIRST) to the ids of a page's own menu
+/// items, but not to those in submenus.
+const MENU_CUSTOM_FIRST: c_int = 220;
+/// DevTools' menu items get ids from here on, up to CEF's MENU_ID_USER_LAST.
+const MENU_DEVTOOLS_FIRST: c_int = 27000;
+const MENU_DEVTOOLS_LAST: c_int = 28500;
+
+/// The id DevTools gave a menu item, or `None` for one of Chromium's own
+/// items (Copy and Paste in a text field, say).
+fn devtools_item(command_id: c_int, in_submenu: bool) -> Option<c_int> {
+    let item = if in_submenu {
+        command_id
+    } else {
+        command_id - MENU_CUSTOM_FIRST
+    };
+    (0..=MENU_DEVTOOLS_LAST - MENU_DEVTOOLS_FIRST)
+        .contains(&item)
+        .then_some(item)
+}
+
+/// Gives DevTools' menu items ids that reach `on_context_menu_command`. CEF
+/// runs only 220 to 250 itself, so everything in a submenu ("Copy › Copy
+/// outerHTML") and the end of a long menu did nothing.
+fn renumber_devtools_menu(model: &MenuModel, in_submenu: bool) {
+    for index in 0..model.count() {
+        if let Some(submenu) = model.sub_menu_at(index) {
+            renumber_devtools_menu(&submenu, true);
+        } else if model.type_at(index) != MenuItemType::SEPARATOR
+            && let Some(item) = devtools_item(model.command_id_at(index), in_submenu)
+        {
+            model.set_command_id_at(index, MENU_DEVTOOLS_FIRST + item);
+        }
+    }
+}
+
+/// Whether `browser` shows the DevTools front-end, docked or in a window.
+fn is_devtools(browser: Option<&mut Browser>) -> bool {
+    browser.and_then(|b| b.main_frame()).is_some_and(|frame| {
+        CefString::from(&frame.url())
+            .to_string()
+            .starts_with("devtools://devtools/")
+    })
+}
+
 wrap_context_menu_handler! {
     struct CircleContextMenuHandler {
         role: Role,
@@ -1002,11 +1046,17 @@ wrap_context_menu_handler! {
     impl ContextMenuHandler {
         fn on_before_context_menu(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             _params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
+            if is_devtools(browser) {
+                if let Some(model) = model {
+                    renumber_devtools_menu(model, false);
+                }
+                return;
+            }
             let (Role::Tab(_), Some(model)) = (self.role, model) else {
                 return;
             };
@@ -1019,12 +1069,20 @@ wrap_context_menu_handler! {
         fn on_context_menu_command(
             &self,
             browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             params: Option<&mut ContextMenuParams>,
             command_id: c_int,
             _event_flags: EventFlags,
         ) -> c_int {
-            let _ = browser;
+            if (MENU_DEVTOOLS_FIRST..=MENU_DEVTOOLS_LAST).contains(&command_id) && is_devtools(browser) {
+                // The call Chromium itself makes when an item is chosen.
+                let item = command_id - MENU_DEVTOOLS_FIRST;
+                let code = format!("DevToolsAPI.contextMenuItemSelected({item})");
+                if let Some(frame) = frame {
+                    frame.execute_java_script(Some(&CefString::from(code.as_str())), None, 0);
+                }
+                return 1;
+            }
             if command_id != MENU_INSPECT {
                 return 0;
             }
@@ -1040,6 +1098,18 @@ wrap_context_menu_handler! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn devtools_menu_ids() {
+        // "Copy outerHTML" in the Copy submenu, then top-level items, one of
+        // them past the 250 CEF stops at.
+        assert_eq!(devtools_item(4, true), Some(4));
+        assert_eq!(devtools_item(221, false), Some(1));
+        assert_eq!(devtools_item(265, false), Some(45));
+        // Chromium's own Copy (113), and a separator.
+        assert_eq!(devtools_item(113, false), None);
+        assert_eq!(devtools_item(-1, true), None);
+    }
 
     #[test]
     fn dangerous_downloads_need_confirming() {
