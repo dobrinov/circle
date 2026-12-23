@@ -7,6 +7,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Find in Page goes to the first match as you type, instead of only counting
+  the matches until you press Enter.
+
 ## [0.2.1] - 2026-12-23
 
 ### Added

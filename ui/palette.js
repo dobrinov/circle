@@ -215,7 +215,7 @@
     const { count, active } = state?.palette.find || {};
     let label = "";
     if (mode === "find" && input.value) {
-      // CEF reports no active match until the user steps through results.
+      // The count can arrive before the match it goes to.
       label = !count ? "No matches" : active ? `${active}/${count}` : `${count} matches`;
     }
     $("count").textContent = label;

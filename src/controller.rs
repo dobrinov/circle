@@ -634,6 +634,7 @@ pub enum Cmd {
     FindResult {
         count: c_int,
         active: c_int,
+        done: bool,
     },
     Download(DownloadInfo),
     Permission(PermissionRequest),
@@ -1050,6 +1051,8 @@ pub struct Controller {
     palette_ready: bool,
     find_text: String,
     find_result: (c_int, c_int),
+    /// The text searched for changed, and its results aren't all in yet.
+    find_restarted: bool,
     downloads: Vec<DownloadInfo>,
     next_recording_id: u32,
     prompts: Vec<Prompt>,
@@ -1273,6 +1276,7 @@ impl Controller {
             bug_result: None,
             find_text: String::new(),
             find_result: (0, 0),
+            find_restarted: false,
             downloads: Vec::new(),
             next_recording_id: 0,
             prompts: Vec::new(),
@@ -1411,8 +1415,15 @@ impl Controller {
                 self.drag_regions = regions;
                 self.apply_drag_regions();
             }
-            Cmd::FindResult { count, active } => {
+            Cmd::FindResult {
+                count,
+                active,
+                done,
+            } => {
                 self.find_result = (count, active);
+                if done && std::mem::take(&mut self.find_restarted) && active == 1 {
+                    self.scroll_to_first_match();
+                }
                 self.ui_dirty = true;
             }
             Cmd::Download(info) => self.add_download(info),
@@ -3598,15 +3609,30 @@ impl Controller {
             self.find_result = (0, 0);
             self.ui_dirty = true;
         } else {
-            let next = text == self.find_text;
+            self.find_restarted = text != self.find_text;
+            // Always "find next": CEF restarts the search when the text changes,
+            // and only a "next" request selects a match and scrolls to it.
             host.find(
                 Some(&CefString::from(text.as_str())),
                 !backward as c_int,
                 0,
-                next as c_int,
+                1,
             );
         }
         self.find_text = text;
+    }
+
+    /// Chromium doesn't scroll when new text is only found above the previous
+    /// match: it wraps around to the first one and leaves the page where it
+    /// is. Searching again from the top finds the same match and shows it.
+    fn scroll_to_first_match(&mut self) {
+        if self.find_text.is_empty() || self.palette_mode != Some(PaletteMode::Find) {
+            return;
+        }
+        if let Some(host) = self.session.active_tab().and_then(|id| self.host(id)) {
+            host.stop_finding(1);
+            host.find(Some(&CefString::from(self.find_text.as_str())), 1, 0, 1);
+        }
     }
 
     fn request_permission(&mut self, request: PermissionRequest) {

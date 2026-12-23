@@ -897,9 +897,9 @@ wrap_find_handler! {
             count: c_int,
             _selection_rect: Option<&Rect>,
             active_match_ordinal: c_int,
-            _final_update: c_int,
+            final_update: c_int,
         ) {
-            controller::dispatch(Cmd::FindResult { count, active: active_match_ordinal });
+            controller::dispatch(Cmd::FindResult { count, active: active_match_ordinal, done: final_update != 0 });
         }
     }
 }
