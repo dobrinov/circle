@@ -363,14 +363,7 @@
     $("today-label").hidden = !current.tabs.length;
     $("new-tab-key").textContent = state.platform === "macos" ? "⌘T" : "Ctrl+T";
 
-    // A download in progress, in the tray.
-    const active = (state.downloads || []).find((d) => !d.complete && !d.failed);
-    $("dlprog").innerHTML = active
-      ? `<svg class="state" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7m0 0L5 6.5m3 3 3-3"/><path d="M2.5 10v1.5a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V10"/></svg>
-         <span class="grow"><span style="display:flex;gap:6px"><b class="ellipsis">${circle.esc(active.name)}</b><span class="meta">${Math.max(active.percent, 0)}%</span></span><div class="bar"><i style="width:${Math.max(active.percent, 2)}%"></i></div></span>`
-      : "";
-    $("library-btn").classList.toggle("progress", !!active);
-    $("library-btn").style.setProperty("--p", active ? Math.max(active.percent, 3) : 0);
+    drawDownloads();
     $("new-tab").classList.toggle("active", false);
 
     renderLibrary();
@@ -543,6 +536,133 @@
     hideMenu();
     openExtension(button.dataset.ext, button);
   });
+  // ----- downloads: the tray card and the file dropping into its button -------
+
+  const DOWN_ICON = '<path d="M8 2.5v7m0 0L5 6.5m3 3 3-3"/><path d="M2.5 10v1.5a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V10"/>';
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  // Each download's last known phase, to tell what just started or ended.
+  let phases = null;
+  // The download that just ended, which keeps its card for a few seconds.
+  let ended = null;
+  let endedTimer = null;
+
+  function drawDownloads() {
+    const downloads = state.downloads || [];
+    const phase = (d) => (d.failed ? "failed" : d.complete ? "done" : "active");
+    // The first render only remembers what's there.
+    const before = phases || new Map(downloads.map((d) => [d.id, phase(d)]));
+    phases = new Map(downloads.map((d) => [d.id, phase(d)]));
+    const started = downloads.filter((d) => !before.has(d.id) && !d.failed);
+    const justEnded = downloads.find((d) => phase(d) !== "active" && before.get(d.id) !== phase(d));
+    if (justEnded) {
+      ended = justEnded.id;
+      clearTimeout(endedTimer);
+      endedTimer = setTimeout(() => {
+        ended = null;
+        drawDownloads();
+      }, 6000);
+    }
+
+    const active = downloads.find((d) => phase(d) === "active");
+    const shown = active || downloads.find((d) => d.id === ended);
+    let card = "";
+    if (shown) {
+      const name = `<b class="ellipsis">${circle.esc(shown.name)}</b>`;
+      const icon = (path) => `<svg class="state" viewBox="0 0 16 16" aria-hidden="true">${path}</svg>`;
+      if (active) {
+        card = `${icon(DOWN_ICON)}<span class="grow"><span style="display:flex;gap:6px">${name}<span class="meta">${Math.max(shown.percent, 0)}%</span></span><div class="bar"><i style="width:${Math.max(shown.percent, 2)}%"></i></div></span>`;
+      } else {
+        const line = shown.failed ? "Download failed" : "Saved to Downloads";
+        card = `${icon(shown.failed ? '<path d="m4 4 8 8M12 4l-8 8"/>' : '<path d="m3 8.5 3.5 3.5L13 4.5"/>')}<span class="grow" style="display:grid">${name}<span class="meta">${line}</span></span>${
+          shown.failed ? "" : `<button data-download="${shown.id}" title="Show in folder">Show</button>`
+        }`;
+      }
+    }
+    circle.html($("dlprog"), card);
+    dragsFile($("dlprog"), !active && shown && !shown.failed ? shown.id : null);
+    $("library-btn").classList.toggle("progress", !!active);
+    $("library-btn").style.setProperty("--p", active ? Math.max(active.percent, 3) : 0);
+
+    if (started.length) announceDownloads(started);
+  }
+
+  // Finished downloads can be dragged to Finder, another app or a page. The
+  // drag itself is native, which only macOS has so far.
+  function dragsFile(el, id) {
+    const on = id !== null && state.platform === "macos";
+    el.draggable = on;
+    if (on) el.dataset.dragFile = id;
+    else delete el.dataset.dragFile;
+  }
+
+  // Shows that downloads started. With the sidebar hidden, it peeks out for a
+  // moment, as there'd be nothing to see otherwise.
+  function announceDownloads(started) {
+    if (state.fullscreen || isPeek === state.sidebar_visible) return;
+    if (isPeek) {
+      circle.send({ cmd: "peek", open: true });
+      closePeekIn(3000);
+    }
+    // The peek sidebar needs a moment to unfold from its strip.
+    setTimeout(() => {
+      if (innerWidth <= 24) return;
+      $("dlprog").animate(
+        [
+          { transform: calm.matches ? "none" : "translateY(12px) scale(0.96)", opacity: 0, boxShadow: "0 0 0 2px var(--accent)" },
+          { transform: "none", opacity: 1, boxShadow: "0 0 0 2px var(--accent)", offset: 0.2 },
+          { boxShadow: "0 0 0 2px var(--accent)", offset: 0.7 },
+          { boxShadow: "0 0 0 2px transparent" },
+        ],
+        { duration: 1600, easing: "ease-out" },
+      );
+      if (!calm.matches) started.slice(0, 4).forEach((_, i) => setTimeout(dropFile, i * 140));
+    }, isPeek ? 180 : 0);
+  }
+
+  // A file flies in from the page's side and falls into the downloads button.
+  function dropFile() {
+    const button = $("library-btn");
+    const to = button.getBoundingClientRect();
+    const size = 44;
+    const from = { x: document.body.clientWidth - size - 12, y: Math.max(60, innerHeight * 0.45) };
+    const dx = to.left + to.width / 2 - size / 2 - from.x;
+    const dy = to.top + to.height / 2 - size / 2 - from.y;
+    const file = document.createElement("div");
+    file.className = "dl-file";
+    file.style.cssText = `left:${from.x}px;top:${from.y}px`;
+    file.innerHTML = `<div><svg viewBox="0 0 16 16" aria-hidden="true">${DOWN_ICON}</svg></div>`;
+    document.body.append(file);
+    // Sideways and downwards ease differently, which bends the path.
+    const timing = { duration: 850, fill: "both" };
+    file.animate(
+      [{ transform: "none" }, { transform: "none", offset: 0.3, easing: "ease-out" }, { transform: `translateX(${dx}px)` }],
+      timing,
+    );
+    file.firstElementChild
+      .animate(
+        [
+          { transform: "scale(0.3)", opacity: 0, easing: "ease-out" },
+          { transform: "scale(1.15)", opacity: 1, offset: 0.18 },
+          { transform: "scale(1)", opacity: 1, offset: 0.3, easing: "cubic-bezier(0.5, 0, 0.9, 0.6)" },
+          { transform: `translateY(${dy}px) scale(0.35)`, opacity: 1 },
+        ],
+        timing,
+      )
+      .finished.catch(() => {})
+      .then(() => {
+        file.remove();
+        button.animate(
+          [
+            { transform: "none", background: "var(--accent)", color: "var(--bg)", boxShadow: "0 0 0 0 var(--accent)" },
+            { transform: "translateY(3px) scale(0.92)", offset: 0.2 },
+            { transform: "translateY(-3px) scale(1.12)", offset: 0.5 },
+            { transform: "none", boxShadow: "0 0 0 12px transparent" },
+          ],
+          { duration: 600, easing: "ease-out" },
+        );
+      });
+  }
+
   // ----- the library: downloads and recently closed ---------------------------
 
   let libraryView = "downloads";
@@ -619,6 +739,10 @@
       if (!body) body = '<div class="lib-empty">Tabs you close show up here.</div>';
     }
     $("lib-body").innerHTML = body;
+    for (const row of $("lib-body").querySelectorAll(".lib-item[data-download]")) {
+      const d = downloads.find((d) => d.id === Number(row.dataset.download));
+      dragsFile(row, d?.complete && !d.failed ? d.id : null);
+    }
     $("lib-foot").innerHTML = foot;
   }
 
@@ -901,6 +1025,18 @@
   };
 
   document.addEventListener("dragstart", (event) => {
+    const file = event.target.closest("[data-drag-file]");
+    if (file) {
+      // Circle starts a real file drag in place of the page's own.
+      event.preventDefault();
+      circle.send({ cmd: "drag_download", id: Number(file.dataset.dragFile), peek: isPeek });
+      if (isPeek) {
+        // Out of the way of the page, which may be where the file goes.
+        peekHovered = false;
+        closePeekIn(350);
+      }
+      return;
+    }
     const head = event.target.closest("[data-folder-head]");
     if (head) {
       busy = true;
@@ -1107,22 +1243,31 @@
 
   // ----- peeking ---------------------------------------------------------------
 
+  let peekTimer = null;
+  let peekHovered = false;
+
+  // Folds the peek sidebar away, unless it's in use by then.
+  function closePeekIn(ms) {
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => {
+      const busyUi =
+        edgeStart !== null || menu.classList.contains("open") || picker.classList.contains("open") || document.querySelector("input.rename");
+      if (!peekHovered && !busyUi) circle.send({ cmd: "peek", open: false });
+    }, ms);
+  }
+
   if (isPeek) {
     for (const button of document.querySelectorAll("#lights button")) {
       button.addEventListener("click", () => circle.send({ cmd: "window_control", op: button.dataset.op }));
     }
-    let closeTimer = null;
-    const busyUi = () =>
-      edgeStart !== null || menu.classList.contains("open") || picker.classList.contains("open") || document.querySelector("input.rename");
     document.documentElement.addEventListener("mouseenter", () => {
-      clearTimeout(closeTimer);
+      peekHovered = true;
+      clearTimeout(peekTimer);
       circle.send({ cmd: "peek", open: true });
     });
     document.documentElement.addEventListener("mouseleave", () => {
-      clearTimeout(closeTimer);
-      closeTimer = setTimeout(() => {
-        if (!busyUi()) circle.send({ cmd: "peek", open: false });
-      }, 350);
+      peekHovered = false;
+      closePeekIn(350);
     });
   }
 

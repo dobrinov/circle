@@ -11,17 +11,18 @@ use crate::{
 };
 use cef::application_mac::{CefAppProtocol, CrAppControlProtocol, CrAppProtocol};
 use objc2::{
-    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, extern_methods,
-    msg_send,
+    AnyThread, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class,
+    extern_methods, msg_send,
     rc::Retained,
     runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel},
     sel,
 };
 use objc2_app_kit::{
     NSApp, NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSCursor,
-    NSCursorFrameResizeDirections, NSCursorFrameResizePosition, NSEvent, NSEventMask,
+    NSCursorFrameResizeDirections, NSCursorFrameResizePosition, NSDragOperation, NSDraggingContext,
+    NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent, NSEventMask,
     NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType, NSMenu, NSMenuItem, NSView,
-    NSWindow, NSWindowButton, NSWindowSharingType, NSWindowStyleMask,
+    NSWindow, NSWindowButton, NSWindowSharingType, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath};
@@ -184,6 +185,91 @@ pub fn round_browser_window(browser: &cef::Browser, radius: f64, corners: usize)
     {
         round_view(view, radius, corners);
     }
+}
+
+define_class!(
+    /// Says what may happen to a downloaded file dragged out of Circle: it is
+    /// copied, so the one in Downloads stays where the list says it is.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    struct FileDragSource;
+
+    unsafe impl NSObjectProtocol for FileDragSource {}
+
+    unsafe impl NSDraggingSource for FileDragSource {
+        #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
+        fn operation_mask(
+            &self,
+            _session: &NSDraggingSession,
+            _context: NSDraggingContext,
+        ) -> NSDragOperation {
+            NSDragOperation::Copy
+        }
+    }
+);
+
+thread_local! {
+    /// Kept while its drag runs, as AppKit doesn't promise to.
+    static FILE_DRAG: RefCell<Option<Retained<FileDragSource>>> = const { RefCell::new(None) };
+}
+
+/// Starts dragging a file from under the pointer, out of `browser`'s view, to
+/// Finder, another app or a web page.
+pub fn drag_file(browser: &cef::Browser, path: &std::path::Path) {
+    use cef::{ImplBrowser, ImplBrowserHost};
+    const ICON: f64 = 48.0;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    // The page's message takes a moment: the button may be up again.
+    if NSEvent::pressedMouseButtons() & 1 == 0 {
+        return;
+    }
+    let Some(view) = browser
+        .host()
+        .and_then(|h| ns_view(h.window_handle().cast()))
+    else {
+        return;
+    };
+    let Some(window) = view.window() else {
+        return;
+    };
+    let pointer = window.mouseLocationOutsideOfEventStream();
+    let Some(event) = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        NSEventType::LeftMouseDragged,
+        pointer,
+        NSEventModifierFlags::empty(),
+        0.0,
+        window.windowNumber(),
+        None,
+        0,
+        1,
+        1.0,
+    ) else {
+        return;
+    };
+    let path = NSString::from_str(&path.to_string_lossy());
+    let url = NSURL::fileURLWithPath(&path);
+    let item = NSDraggingItem::initWithPasteboardWriter(
+        NSDraggingItem::alloc(),
+        ProtocolObject::from_ref(&*url),
+    );
+    let at = view.convertPoint_fromView(pointer, None);
+    let frame = CGRect::new(
+        CGPoint::new(at.x - ICON / 2.0, at.y - ICON / 2.0),
+        CGSize::new(ICON, ICON),
+    );
+    let icon = NSWorkspace::sharedWorkspace().iconForFile(&path);
+    unsafe { item.setDraggingFrame_contents(frame, Some(&icon)) };
+
+    let source = FileDragSource::alloc(mtm).set_ivars(());
+    let source: Retained<FileDragSource> = unsafe { msg_send![super(source), init] };
+    view.beginDraggingSessionWithItems_event_source(
+        &NSArray::from_retained_slice(&[item]),
+        &event,
+        ProtocolObject::from_ref(&*source),
+    );
+    FILE_DRAG.with(|drag| *drag.borrow_mut() = Some(source));
 }
 
 /// The frame-colored ring around one page, which rounds its corners, and the

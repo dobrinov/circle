@@ -13,6 +13,12 @@ as you go; `cargo xtask release <version>` turns them into a release.
   managers: Settings › Passwords takes the CSV file they export. Passwords
   already saved in Circle stay as they are, and you can delete the file, which
   isn't encrypted, right after.
+- Starting a download is easy to notice: a file drops into the downloads button
+  and its card lights up, then says when the file is saved, with a button to
+  show it. If the sidebar is hidden, it peeks out for a moment.
+- Drag finished downloads out of the downloads list, or off their card in the
+  sidebar, to Finder, another app or a page's upload field (macOS). The file is
+  copied; the one in Downloads stays.
 
 ### Fixed
 

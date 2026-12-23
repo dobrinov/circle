@@ -432,6 +432,13 @@ pub enum UiCmd {
     RevealDownload {
         id: u32,
     },
+    /// A finished download is being dragged out of the sidebar (or the peek
+    /// sidebar), towards Finder, another app or a page.
+    DragDownload {
+        id: u32,
+        #[serde(default)]
+        peek: bool,
+    },
     RenameTab {
         id: TabId,
         name: String,
@@ -1508,8 +1515,8 @@ impl Controller {
                             .unwrap_or_default()
                             .to_string_lossy()
                             .into_owned();
-                        self.toast(format!("Saved “{name}” to Downloads"));
-                        // Recordings are listed with the downloads.
+                        // Recordings are listed with the downloads, whose card
+                        // in the sidebar says it was saved.
                         self.next_recording_id += 1;
                         self.add_download(DownloadInfo {
                             id: RECORDING_IDS + self.next_recording_id,
@@ -2029,6 +2036,7 @@ impl Controller {
                     reveal(&download.path);
                 }
             }
+            UiCmd::DragDownload { id, peek } => self.drag_download(id, peek),
             UiCmd::RenameTab { id, name } => {
                 if let Some(tab) = self.session.tab_mut(id) {
                     let name = name.trim();
@@ -3270,6 +3278,25 @@ impl Controller {
             }
         }
         self.ui_dirty = true;
+    }
+
+    fn drag_download(&mut self, id: u32, peek: bool) {
+        let Some(download) = self.downloads.iter().find(|d| d.id == id && d.complete) else {
+            return;
+        };
+        if !Path::new(&download.path).exists() {
+            let name = download.name.clone();
+            return self.toast(format!("“{name}” was moved or deleted"));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let view = if peek { &self.peek } else { &self.sidebar };
+            if let Some(browser) = view.browser() {
+                crate::mac::drag_file(&browser, Path::new(&download.path));
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = peek;
     }
 
     fn updates_dir(&self) -> PathBuf {
