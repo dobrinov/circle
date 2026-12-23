@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
 ### Added
 
 - Import passwords from Apple's Passwords app, Chrome and other password

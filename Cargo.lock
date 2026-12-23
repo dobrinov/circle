@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "circle"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes-gcm",
  "arboard",
@@ -328,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "circle-mcp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dirs",
  "serde_json",
@@ -2707,7 +2707,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "ico",
