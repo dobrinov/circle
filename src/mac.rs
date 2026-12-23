@@ -205,11 +205,22 @@ define_class!(
         ) -> NSDragOperation {
             NSDragOperation::Copy
         }
+
+        #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+        fn ended(
+            &self,
+            _session: &NSDraggingSession,
+            _point: CGPoint,
+            _operation: NSDragOperation,
+        ) {
+            // Later, as this runs in the source being released.
+            crate::remote::run_on_ui(|| FILE_DRAG.with(|drag| *drag.borrow_mut() = None));
+        }
     }
 );
 
 thread_local! {
-    /// Kept while its drag runs, as AppKit doesn't promise to.
+    /// The drag that is running: AppKit throws if another one starts.
     static FILE_DRAG: RefCell<Option<Retained<FileDragSource>>> = const { RefCell::new(None) };
 }
 
@@ -222,7 +233,8 @@ pub fn drag_file(browser: &cef::Browser, path: &std::path::Path) {
         return;
     };
     // The page's message takes a moment: the button may be up again.
-    if NSEvent::pressedMouseButtons() & 1 == 0 {
+    // The page may also have asked twice before the first drag took over.
+    if NSEvent::pressedMouseButtons() & 1 == 0 || FILE_DRAG.with(|drag| drag.borrow().is_some()) {
         return;
     }
     let Some(view) = browser
@@ -264,12 +276,12 @@ pub fn drag_file(browser: &cef::Browser, path: &std::path::Path) {
 
     let source = FileDragSource::alloc(mtm).set_ivars(());
     let source: Retained<FileDragSource> = unsafe { msg_send![super(source), init] };
+    FILE_DRAG.with(|drag| *drag.borrow_mut() = Some(source.clone()));
     view.beginDraggingSessionWithItems_event_source(
         &NSArray::from_retained_slice(&[item]),
         &event,
         ProtocolObject::from_ref(&*source),
     );
-    FILE_DRAG.with(|drag| *drag.borrow_mut() = Some(source));
 }
 
 /// The frame-colored ring around one page, which rounds its corners, and the
