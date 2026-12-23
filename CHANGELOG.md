@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Security
 
 - Updated the libraries that check and unpack extensions, read web addresses
