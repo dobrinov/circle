@@ -287,6 +287,38 @@ pub fn drag_file(browser: &cef::Browser, path: &std::path::Path) {
     );
 }
 
+#[link(name = "CoreLocation", kind = "framework")]
+unsafe extern "C" {}
+
+/// Asks macOS to let Circle use the location, if it hasn't been asked yet.
+/// Chrome does this for itself; Chromium leaves it to the app, and until then
+/// websites get no location. False when the answer was no.
+pub fn ask_for_location() -> bool {
+    // CLAuthorizationStatus
+    const NOT_DETERMINED: i32 = 0;
+    const RESTRICTED: i32 = 1;
+    const DENIED: i32 = 2;
+    thread_local! {
+        /// Kept, or the question would go away with it.
+        static MANAGER: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    }
+    MANAGER.with(|manager| {
+        let mut manager = manager.borrow_mut();
+        if manager.is_none() {
+            *manager =
+                AnyClass::get(c"CLLocationManager").map(|class| unsafe { msg_send![class, new] });
+        }
+        let Some(manager) = &*manager else {
+            return true;
+        };
+        let status: i32 = unsafe { msg_send![&**manager, authorizationStatus] };
+        if status == NOT_DETERMINED {
+            let _: () = unsafe { msg_send![&**manager, requestWhenInUseAuthorization] };
+        }
+        status != RESTRICTED && status != DENIED
+    })
+}
+
 #[link(name = "SecurityInterface", kind = "framework")]
 unsafe extern "C" {}
 

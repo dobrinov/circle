@@ -524,7 +524,14 @@ pub struct PermissionRequest {
     pub callback: PermissionCallback,
 }
 
+const LOCATION: u32 = sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_GEOLOCATION as u32;
+
 impl PermissionRequest {
+    #[cfg(target_os = "macos")]
+    fn wants_location(&self) -> bool {
+        !self.media && self.mask & LOCATION != 0
+    }
+
     fn grant_key(&self) -> String {
         let kind = if self.media { "media" } else { "prompt" };
         format!("{kind}:{}", self.origin)
@@ -549,7 +556,7 @@ impl PermissionRequest {
             &[
                 (CEF_PERMISSION_TYPE_CAMERA_STREAM as u32, "camera"),
                 (CEF_PERMISSION_TYPE_MIC_STREAM as u32, "microphone"),
-                (CEF_PERMISSION_TYPE_GEOLOCATION as u32, "your location"),
+                (LOCATION, "your location"),
                 (CEF_PERMISSION_TYPE_NOTIFICATIONS as u32, "notifications"),
                 (CEF_PERMISSION_TYPE_CLIPBOARD as u32, "the clipboard"),
                 (CEF_PERMISSION_TYPE_MIDI_SYSEX as u32, "MIDI devices"),
@@ -1350,6 +1357,20 @@ impl Controller {
                 if !private {
                     crate::history::record(&url, "", now());
                 }
+                // Chromium remembers what sites may do and doesn't ask again, so
+                // a site allowed before macOS was asked gets another chance.
+                #[cfg(target_os = "macos")]
+                if !private
+                    && let Ok(site) = url::Url::parse(&url)
+                    && let key = format!("prompt:{}", site.origin().ascii_serialization())
+                    && self
+                        .session
+                        .grants
+                        .get(&key)
+                        .is_some_and(|mask| mask & LOCATION != 0)
+                {
+                    crate::mac::ask_for_location();
+                }
                 let mut local_changed = false;
                 if self.bug.is_some() && !private {
                     self.bug_log("navigate", "", Some(&url));
@@ -2039,6 +2060,9 @@ impl Controller {
                             .entry(prompt.request.grant_key())
                             .or_default() |= prompt.request.mask;
                         self.changed();
+                    }
+                    if allow {
+                        self.ask_macos(&prompt.request);
                     }
                     prompt.request.finish(allow);
                     self.ui_dirty = true;
@@ -3668,6 +3692,7 @@ impl Controller {
                 .unwrap_or(0)
         };
         if request.mask != 0 && request.mask & !granted == 0 {
+            self.ask_macos(&request);
             request.finish(true);
             return;
         }
@@ -3678,6 +3703,20 @@ impl Controller {
             self.set_sidebar_visible(true);
         }
         self.ui_dirty = true;
+    }
+
+    /// A site was allowed something that macOS has to allow Circle as well.
+    /// (It asks about the camera and microphone by itself.)
+    fn ask_macos(&mut self, request: &PermissionRequest) {
+        #[cfg(target_os = "macos")]
+        if request.wants_location() && !crate::mac::ask_for_location() {
+            self.toast(
+                "macOS doesn’t let Circle use your location. Allow it in System Settings › Privacy & Security › Location Services."
+                    .to_owned(),
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = request;
     }
 
     // ----- window & UI ------------------------------------------------------

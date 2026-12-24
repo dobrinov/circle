@@ -71,6 +71,7 @@ fn info_plist(executable: &str, identifier: &str, helper: bool) -> Result<Value>
             ("NSMicrophoneUsageDescription", s(usage)),
             ("NSBluetoothAlwaysUsageDescription", s(usage)),
             ("NSLocationUsageDescription", s(usage)),
+            ("NSLocationWhenInUseUsageDescription", s(usage)),
             ("NSWebBrowserPublicKeyCredentialUsageDescription", s(usage)),
             (
                 "CFBundleURLTypes",
