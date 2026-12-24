@@ -17,6 +17,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 - Find in Page goes to the first match as you type, instead of only counting
   the matches until you press Enter.
+- With an extension installed, Circle crashed when a link from another app
+  started it.
 - Websites never got your location on macOS, even after you allowed it: Circle
   didn't ask macOS for access. It does now, and says so if macOS refuses.
 - Clicking the address in the sidebar that peeks out while it's collapsed, then

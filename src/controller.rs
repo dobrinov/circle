@@ -995,6 +995,8 @@ pub struct Controller {
     /// folder each was loaded from).
     ext: crate::extensions::Registry,
     ext_loaded: HashMap<String, PathBuf>,
+    /// Links to open once there is a window.
+    waiting_urls: Vec<String>,
     /// Why extensions didn't load, by ID.
     ext_failures: HashMap<String, String>,
     /// Extension loads the window waits for at startup.
@@ -1265,6 +1267,7 @@ impl Controller {
             autofill_state: None,
             ext: crate::extensions::Registry::load(profile_dir),
             ext_loaded: HashMap::new(),
+            waiting_urls: Vec::new(),
             ext_failures: HashMap::new(),
             ext_waiting: 0,
             window_requested: false,
@@ -1326,6 +1329,10 @@ impl Controller {
                 match self.session.active_tab() {
                     Some(id) => self.activate(id),
                     None => self.layout_tabs(),
+                }
+                let urls = std::mem::take(&mut self.waiting_urls);
+                if !urls.is_empty() {
+                    self.handle(Cmd::OpenUrls(urls));
                 }
             }
             Cmd::WindowResized => {
@@ -1422,6 +1429,9 @@ impl Controller {
             } => {
                 self.open_tab(&url, !background, opener);
             }
+            // The window waits for extensions to load: so do links that started
+            // Circle, as a page without a window crashes Chromium.
+            Cmd::OpenUrls(urls) if self.window.is_none() => self.waiting_urls.extend(urls),
             Cmd::OpenUrls(urls) => {
                 for url in urls {
                     let url = self.session.resolve_input(&url);
