@@ -11,6 +11,9 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 - Find in Page goes to the first match as you type, instead of only counting
   the matches until you press Enter.
+- Clicking the address in the sidebar that peeks out while it's collapsed, then
+  typing: the command bar closed or stopped taking keys as the sidebar folded
+  away.
 
 ## [0.2.1] - 2026-12-23
 

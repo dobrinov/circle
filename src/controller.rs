@@ -4096,7 +4096,11 @@ impl Controller {
             }
         };
         overlay.set_bounds(Some(&bounds));
-        overlay.set_visible(1);
+        // Showing an overlay also raises it and gives it the keyboard, even if
+        // it was visible: folding would take it from the command bar.
+        if overlay.is_visible() == 0 {
+            overlay.set_visible(1);
+        }
     }
 
     /// Puts the drag handle over the gap between the pages and the active
