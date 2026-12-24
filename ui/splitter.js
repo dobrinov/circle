@@ -6,10 +6,11 @@
   // The same handle sits between two pages in split view (?split).
   const split = location.search === "?split";
   const grip = (phase, dx = 0, dy = 0) => circle.send({ cmd: split ? "split_grip" : "devtools_grip", phase, dx, dy });
+  let isFolded = false;
   const fit = () => {
     const col = innerWidth < innerHeight;
-    body.className = (col ? "col" : "row") + (start ? " dragging" : "");
-    document.documentElement.style.cursor = col ? "col-resize" : "row-resize";
+    body.className = (col ? "col" : "row") + (start ? " dragging" : "") + (isFolded ? " folded" : "");
+    document.documentElement.style.cursor = isFolded ? "pointer" : col ? "col-resize" : "row-resize";
   };
   addEventListener("resize", fit);
   fit();
@@ -31,8 +32,15 @@
   document.documentElement.addEventListener("pointerup", end);
   document.documentElement.addEventListener("pointercancel", end);
   if (split) {
-    document.documentElement.title = "Drag to resize, double-click for equal halves";
-    document.documentElement.addEventListener("dblclick", () => grip("reset"));
+    const HINT = "Drag to resize, or to the edge to collapse a side. Double-click for equal halves";
+    document.documentElement.title = HINT;
+    document.documentElement.addEventListener("dblclick", () => !isFolded && grip("reset"));
+    // One page is collapsed: this is the handle that brings it back.
+    window.folded = (on) => {
+      isFolded = on;
+      document.documentElement.title = on ? "Bring the other side back" : HINT;
+      fit();
+    };
     // Dev servers' striped frame, which this covers in the gap.
     // `shift` lines them up with the frame's, which start at the window's corner.
     window.stripes = (color, shift = 0) => {

@@ -423,26 +423,69 @@ fn stripes_path(origin: CGPoint, size: CGSize) -> CFRetained<CGMutablePath> {
     path
 }
 
-/// The band between a page and the ring around it: the ring's outer rounded
-/// rectangle minus the page's (filled even-odd).
-fn band_path(width: f64, height: f64, gap: f64, radius: f64) -> CFRetained<CGMutablePath> {
+/// The band between a page and the ring around it: the ring's outer
+/// rectangle, with a radius per corner, minus the page's rounded one (filled
+/// even-odd).
+fn band_path(
+    width: f64,
+    height: f64,
+    gap: f64,
+    radius: f64,
+    outer: [f64; 4],
+) -> CFRetained<CGMutablePath> {
     let path = CGMutablePath::new();
-    let outer = radius + gap;
     let inner = CGRect::new(
         CGPoint::new(gap, gap),
         CGSize::new(width - 2.0 * gap, height - 2.0 * gap),
     );
+    let corners = ring_corners(CGRect::new(
+        CGPoint::new(0.0, 0.0),
+        CGSize::new(width, height),
+    ));
     unsafe {
-        CGMutablePath::add_rounded_rect(
-            Some(&path),
-            std::ptr::null(),
-            CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(width, height)),
-            outer,
-            outer,
-        );
+        CGMutablePath::move_to_point(Some(&path), std::ptr::null(), width / 2.0, 0.0);
+        for i in 0..4 {
+            let (corner, next) = (corners[i], corners[(i + 1) % 4]);
+            CGMutablePath::add_arc_to_point(
+                Some(&path),
+                std::ptr::null(),
+                corner.x,
+                corner.y,
+                (corner.x + next.x) / 2.0,
+                (corner.y + next.y) / 2.0,
+                outer[i],
+            );
+        }
+        CGMutablePath::close_subpath(Some(&path));
         CGMutablePath::add_rounded_rect(Some(&path), std::ptr::null(), inner, radius, radius);
     }
     path
+}
+
+/// A box's corners, in the order `band_path` goes around them.
+fn ring_corners(frame: CGRect) -> [CGPoint; 4] {
+    let (x, y) = (frame.origin.x, frame.origin.y);
+    let (right, top) = (x + frame.size.width, y + frame.size.height);
+    [
+        CGPoint::new(right, y),
+        CGPoint::new(right, top),
+        CGPoint::new(x, top),
+        CGPoint::new(x, y),
+    ]
+}
+
+/// The outer radius of each corner of ring `index`: square where another ring
+/// carries on, so the stripes have no notch between two pages.
+fn outer_radii(frames: &[CGRect], index: usize, radius: f64) -> [f64; 4] {
+    ring_corners(frames[index]).map(|corner| {
+        let shared = frames.iter().enumerate().any(|(other, frame)| {
+            let [_, max, _, min] = ring_corners(*frame);
+            other != index
+                && (min.x..=max.x).contains(&corner.x)
+                && (min.y..=max.y).contains(&corner.y)
+        });
+        if shared { 0.0 } else { radius }
+    })
 }
 
 /// Gives the visible pages rounded corners, and pages flagged `true` (from a
@@ -496,19 +539,26 @@ pub fn set_page_corners(
                 stripes_mask,
             });
         }
-        for (page_ring, (page, local)) in rings.iter().zip(pages) {
+        let frames: Vec<CGRect> = pages
+            .iter()
+            .map(|(page, _)| {
+                let (w, h) = (
+                    page.width as f64 + 2.0 * gap,
+                    page.height as f64 + 2.0 * gap,
+                );
+                let top = page.y as f64 - gap;
+                let y = if flipped { top } else { height - top - h };
+                CGRect::new(CGPoint::new(page.x as f64 - gap, y), CGSize::new(w, h))
+            })
+            .collect();
+        for (index, (page_ring, (_, local))) in rings.iter().zip(pages).enumerate() {
             let PageRing {
                 ring,
                 stripes,
                 stripes_mask,
             } = page_ring;
-            let (w, h) = (
-                page.width as f64 + 2.0 * gap,
-                page.height as f64 + 2.0 * gap,
-            );
-            let top = page.y as f64 - gap;
-            let y = if flipped { top } else { height - top - h };
-            let frame = CGRect::new(CGPoint::new(page.x as f64 - gap, y), CGSize::new(w, h));
+            let frame = frames[index];
+            let (w, h) = (frame.size.width, frame.size.height);
             ring.setFrame(frame);
             ring.setBorderWidth(gap);
             ring.setCornerRadius(radius + gap);
@@ -520,9 +570,14 @@ pub fn set_page_corners(
                 stripes.setFrame(frame);
                 stripes.setPath(Some(&stripes_path(frame.origin, frame.size)));
                 stripes.setFillColor(Some(&stripes_color));
-                stripes.setOpacity(0.85);
                 stripes_mask.setFrame(bounds);
-                stripes_mask.setPath(Some(&band_path(w, h, gap, radius)));
+                stripes_mask.setPath(Some(&band_path(
+                    w,
+                    h,
+                    gap,
+                    radius,
+                    outer_radii(&frames, index, radius + gap),
+                )));
             }
         }
     });
@@ -641,6 +696,29 @@ fn handle_window_chrome(event: &NSEvent) -> bool {
             true
         }
         None => false,
+    }
+}
+
+/// Gives an overlay (the split handle, the sidebar peeking out) the keyboard
+/// before a press on it. Otherwise that press is spent on it: with the
+/// keyboard in a page, the first drag of the split handle did nothing.
+fn focus_pressed_overlay(event: &NSEvent) {
+    if event.r#type() != NSEventType::LeftMouseDown {
+        return;
+    }
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    // A click that brings Circle to the front does only that, as elsewhere.
+    if !NSApp(mtm).isActive() {
+        return;
+    }
+    if let Some(window) = event.window(mtm)
+        && window.parentWindow().is_some()
+        && window.canBecomeKeyWindow()
+        && !window.isKeyWindow()
+    {
+        window.makeKeyWindow();
     }
 }
 
@@ -788,6 +866,7 @@ define_class!(
             if handle_window_chrome(event) {
                 return;
             }
+            focus_pressed_overlay(event);
             let was_sending = self.ivars().handling_send_event.replace(Bool::YES);
             let _: () = unsafe { msg_send![super(self), sendEvent: event] };
             self.ivars().handling_send_event.set(was_sending);
@@ -1360,5 +1439,22 @@ mod tests {
         assert!(!in_drag_region(&regions, 190.0, 22.0));
         assert!(!in_drag_region(&regions, 130.0, 60.0));
         assert!(!in_drag_region(&[], 10.0, 10.0));
+    }
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use super::*;
+
+    #[test]
+    fn stripes_carry_on_between_split_pages() {
+        let ring =
+            |x: f64, y: f64, w: f64, h: f64| CGRect::new(CGPoint::new(x, y), CGSize::new(w, h));
+        // Side by side: their rings share the 8-point gap.
+        let pair = [ring(0.0, 0.0, 508.0, 800.0), ring(500.0, 0.0, 508.0, 800.0)];
+        assert_eq!(outer_radii(&pair, 0, 18.0), [0.0, 0.0, 18.0, 18.0]);
+        assert_eq!(outer_radii(&pair, 1, 18.0), [18.0, 18.0, 0.0, 0.0]);
+        // Alone, every corner is the window's.
+        assert_eq!(outer_radii(&pair[..1], 0, 18.0), [18.0; 4]);
     }
 }

@@ -31,6 +31,7 @@ const VK_OEM_COMMA: i32 = 0xBC;
 const VK_OEM_MINUS: i32 = 0xBD;
 const VK_OEM_PERIOD: i32 = 0xBE;
 const VK_OEM_4: i32 = 0xDB; // [
+const VK_OEM_5: i32 = 0xDC; // \
 const VK_OEM_6: i32 = 0xDD; // ]
 
 fn key(c: char) -> i32 {
@@ -88,6 +89,7 @@ pub fn action_for(event: &KeyEvent) -> Option<Action> {
         (PRIMARY, _) if digit.is_some() => Action::TabIndex(digit?),
         (m, VK_OEM_PLUS) if m == PRIMARY | SHIFT => Action::ToggleSplit,
         (m, VK_OEM_MINUS) if m == PRIMARY | SHIFT => Action::ToggleSplitDirection,
+        (m, VK_OEM_5) if m == PRIMARY | SHIFT => Action::FoldSplit,
         (PRIMARY, VK_OEM_PLUS | VK_ADD) => Action::Zoom(1),
         (PRIMARY, VK_OEM_MINUS | VK_SUBTRACT) => Action::Zoom(-1),
         (PRIMARY, c) if c == key('0') => Action::Zoom(0),
@@ -142,6 +144,7 @@ mod tests {
             press(PRIMARY | SHIFT, VK_OEM_MINUS),
             Some(Action::ToggleSplitDirection)
         );
+        assert_eq!(press(PRIMARY | SHIFT, VK_OEM_5), Some(Action::FoldSplit));
         assert_eq!(press(PRIMARY, VK_OEM_MINUS), Some(Action::Zoom(-1)));
         assert_eq!(press(PRIMARY | SHIFT, key('N')), Some(Action::PrivateSpace));
         assert_eq!(

@@ -27,7 +27,9 @@ Written in Rust on top of Chromium via the
 - **Split view** (`⌘⇧=` or right-click → *Open in Split View*), side by side
   or stacked (`⌘⇧-`, or *Open in Split View Below*). Two pinned tabs in split
   view stay a pair: opening either one opens both, until you separate them.
-  Drag the gap between the pages to resize them
+  Drag the gap between the pages to resize them. `⌘⇧\` collapses the side
+  you're not on, and brings it back; so does dragging the gap to the edge, and
+  clicking the handle that stays there
 - **Find in page** (`⌘F`), downloads list, site permission prompts in the sidebar
 - Drag tabs between favorites, pinned, today and other spaces; right-click for more
 - **Developer tools** (`⌥⌘I`, View › Developer, or right-click › Inspect Element),
@@ -79,6 +81,7 @@ Keyboard shortcuts use `⌘` on macOS and `Ctrl` elsewhere.
 | `⌘D` | Pin / unpin tab |
 | `⌘1…9`, `Ctrl+Tab`, `⌘⌥↑/↓` | Switch tabs |
 | `⌘⇧=` | Toggle split view |
+| `⌘⇧\` | Collapse the other side of a split view, or bring it back |
 | `⌘F` | Find in page |
 | `⌘⇧C` | Copy URL |
 | `⌘[` `⌘]`, `⌘R` | Back, forward, reload |

@@ -35,6 +35,7 @@
     ["Toggle Sidebar", () => circle.action("toggle_sidebar")],
     [() => (state?.split ? "Separate Split View" : "Split View"), () => circle.action(state?.split ? "unsplit" : "toggle_split")],
     ["Duplicate Tab", () => circle.action("duplicate_tab")],
+    ["Split View: Collapse or Bring Back the Other Side", () => circle.action("fold_split")],
     ["Split View: Switch Direction (Side by Side / Stacked)", () => circle.action("toggle_split_direction")],
     ["Pin or Unpin Tab", () => circle.action("toggle_pin")],
     ["Copy URL", () => circle.action("copy_url")],

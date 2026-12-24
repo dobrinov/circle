@@ -10,6 +10,9 @@ as you go; `cargo xtask release <version>` turns them into a release.
 ### Added
 
 - Right-click an image for *Copy Image* and *Copy Image URL*.
+- Collapse one side of a split view to see more of the other: press `⌘⇧\`
+  (`Ctrl+Shift+\` on Windows and Linux) or drag the gap to the edge. The same
+  shortcut, or the small handle left at the edge, brings it back.
 - Click the padlock in the address bar to see who a site's certificate was
   issued to and by, how long it's valid and how the connection is encrypted. On
   macOS, *Show certificate* opens the system's window with all its details.
@@ -18,6 +21,10 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 - Find in Page goes to the first match as you type, instead of only counting
   the matches until you press Enter.
+- The striped frame around local sites had a notch at the window's edge where
+  two pages in split view meet, and darker stripes between them.
+- Resizing the pages in split view often did nothing on macOS while the sidebar
+  was hidden.
 - With an extension installed, Circle crashed when a link from another app
   started it.
 - Websites never got your location on macOS, even after you allowed it: Circle

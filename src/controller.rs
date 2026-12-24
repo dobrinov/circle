@@ -97,6 +97,8 @@ pub enum Action {
     DuplicateTab,
     /// Split view side by side ↔ one above the other.
     ToggleSplitDirection,
+    /// Collapses the split page you're not on, or brings it back.
+    FoldSplit,
     Zoom(i32),
     DevTools,
     /// Opens or closes the Network tool.
@@ -187,6 +189,10 @@ pub enum UiCmd {
         dx: c_int,
         #[serde(default)]
         dy: c_int,
+    },
+    /// Collapses the page next to `id` in split view, or brings it back.
+    FoldSplit {
+        id: TabId,
     },
     /// Ends the split view a tab is in, or the one it is remembered in.
     Unsplit {
@@ -1051,8 +1057,12 @@ pub struct Controller {
     split_share: u16,
     /// The handle between the two pages, made on first use.
     split_grip: Option<(BrowserView, Option<OverlayController>)>,
+    /// The page of the split view that is collapsed, so the other fills it.
+    split_folded: Option<TabId>,
     /// The first page's size when a drag of the handle began.
     split_drag_start: Option<c_int>,
+    /// The page that collapses if the handle is let go here: the first?
+    split_drag_past: Option<bool>,
     /// The sidebar's width when a drag of its edge began.
     sidebar_drag_start: Option<c_int>,
     palette_mode: Option<PaletteMode>,
@@ -1123,13 +1133,18 @@ pub fn hsl(hue: f64, saturation: f64, lightness: f64) -> u32 {
 }
 
 /// The stripes around pages from a local dev server: a deeper shade of the
-/// frame's own color.
-fn stripe_color(hue: u16, dark: bool) -> u32 {
-    if dark {
+/// frame's own color. Opaque, as several layers of them overlap in a gap.
+fn stripe_color(hue: u16, dark: bool, frame: u32) -> u32 {
+    let stripe = if dark {
         hsl(hue as f64, 0.24, 0.30)
     } else {
         hsl(hue as f64, 0.47, 0.66)
-    }
+    };
+    let mix = |shift: u32| {
+        let channel = |color: u32| f64::from((color >> shift) & 0xFF);
+        ((channel(stripe) * 0.85 + channel(frame) * 0.15).round() as u32) << shift
+    };
+    0xFF00_0000 | mix(16) | mix(8) | mix(0)
 }
 
 /// Whether a page comes from this machine (a dev server), which Circle marks
@@ -1157,6 +1172,55 @@ fn pages_layout(stacked: bool) -> BoxLayoutSettings {
         cross_axis_alignment: AxisAlignment::STRETCH,
         default_flex: 1,
         ..Default::default()
+    }
+}
+
+/// Showing an overlay also raises it and gives it the keyboard, even if it
+/// was visible, which would take it from the command bar or a page.
+fn show_overlay(overlay: &OverlayController) {
+    if overlay.is_visible() == 0 {
+        overlay.set_visible(1);
+    }
+}
+
+/// Which page a drag of the split handle collapses (true: the first), with the
+/// first one at `size`: dragged to less than half its smallest size.
+fn past_edge(size: c_int, total: c_int) -> Option<bool> {
+    let edge = 200.min(total / 4) / 2;
+    match size {
+        s if s < edge => Some(true),
+        s if s > total - edge => Some(false),
+        _ => None,
+    }
+}
+
+/// Where a collapsed page's handle goes: in the frame, halfway along the edge
+/// of `pages` the page went to. On the left it's just inside that edge if the
+/// frame is taken there.
+fn folded_grip(pages: Rect, stacked: bool, first: bool, left_taken: bool) -> Rect {
+    const LENGTH: c_int = 72;
+    if stacked {
+        Rect {
+            x: pages.x + (pages.width - LENGTH) / 2,
+            y: if first {
+                pages.y - GAP
+            } else {
+                pages.y + pages.height
+            },
+            width: LENGTH,
+            height: GAP,
+        }
+    } else {
+        Rect {
+            x: match (first, left_taken) {
+                (true, true) => pages.x,
+                (true, false) => pages.x - GAP,
+                _ => pages.x + pages.width,
+            },
+            y: pages.y + (pages.height - LENGTH) / 2,
+            width: GAP,
+            height: LENGTH,
+        }
     }
 }
 
@@ -1231,7 +1295,9 @@ impl Controller {
             split_stacked: false,
             split_share: crate::model::EVEN_SHARE,
             split_grip: None,
+            split_folded: None,
             split_drag_start: None,
+            split_drag_past: None,
             sidebar_drag_start: None,
             palette_mode: None,
             palette_height: 320,
@@ -1789,6 +1855,7 @@ impl Controller {
             }
             UiCmd::SidebarGrip { phase, dx } => self.drag_sidebar(&phase, dx),
             UiCmd::SplitGrip { phase, dx, dy } => self.drag_split(&phase, dx, dy),
+            UiCmd::FoldSplit { id } => self.toggle_fold(id),
             UiCmd::Unsplit { id } => self.unsplit(id),
             UiCmd::TabDrag { id } => {
                 self.tab_drag = id;
@@ -2314,6 +2381,7 @@ impl Controller {
                     if let Some(partner) = partner {
                         self.split = Some((id, partner));
                         self.split_share = crate::model::EVEN_SHARE;
+                        self.split_folded = None;
                         self.ensure_live(partner);
                         self.remember_split();
                         self.layout_tabs();
@@ -2321,6 +2389,11 @@ impl Controller {
                     }
                 }
                 self.ui_dirty = true;
+            }
+            Action::FoldSplit => {
+                if let Some(id) = active {
+                    self.toggle_fold(id);
+                }
             }
             Action::ToggleSplitDirection => {
                 self.split_stacked = !self.split_stacked;
@@ -2539,6 +2612,7 @@ impl Controller {
         };
         // The same two, moved around, start even again too.
         self.split_share = crate::model::EVEN_SHARE;
+        self.split_folded = None;
         self.split = Some(if first { (id, partner) } else { (partner, id) });
         self.split_stacked = stacked;
         self.ensure_live(id);
@@ -2558,6 +2632,49 @@ impl Controller {
                 self.session.gather_split(active);
             }
         }
+    }
+
+    /// Collapses the page next to `id` in split view, or brings it back.
+    fn toggle_fold(&mut self, id: TabId) {
+        let other = match self.split {
+            Some((a, b)) if a == id => b,
+            Some((a, b)) if b == id => a,
+            _ => return,
+        };
+        if self.folded().is_some() {
+            self.unfold_split();
+        } else {
+            self.fold_split(other);
+        }
+    }
+
+    fn fold_split(&mut self, folded: TabId) {
+        let Some((a, b)) = self.split else {
+            return;
+        };
+        self.split_folded = Some(folded);
+        self.activate(if folded == a { b } else { a });
+        let key = if cfg!(target_os = "macos") {
+            "⌘⇧\\"
+        } else {
+            "Ctrl+Shift+\\"
+        };
+        self.toast(format!("Collapsed. {key} brings it back"));
+    }
+
+    fn unfold_split(&mut self) {
+        if let Some(folded) = self.split_folded.take() {
+            self.ensure_live(folded);
+            self.layout_tabs();
+            self.changed();
+        }
+    }
+
+    /// The collapsed page of the split view on screen.
+    fn folded(&self) -> Option<TabId> {
+        let (a, b) = self.split?;
+        self.split_folded
+            .filter(|id| (*id == a || *id == b) && self.session.active_tab() != Some(*id))
     }
 
     /// Ends the split view showing `id`; if none does, forgets the one the
@@ -2627,7 +2744,13 @@ impl Controller {
 
     fn shown_tabs(&self) -> Vec<TabId> {
         match (self.split, self.session.active_tab()) {
-            (Some((a, b)), Some(active)) if active == a || active == b => vec![a, b],
+            (Some((a, b)), Some(active)) if active == a || active == b => {
+                let folded = self.folded();
+                [a, b]
+                    .into_iter()
+                    .filter(|id| Some(*id) != folded)
+                    .collect()
+            }
             (_, Some(active)) => vec![active],
             _ => Vec::new(),
         }
@@ -2788,7 +2911,7 @@ impl Controller {
 
     fn layout_tabs(&mut self) {
         let shown = self.shown_tabs();
-        if shown.len() < 2 {
+        if shown.len() < 2 && self.folded().is_none() {
             self.split = None;
         }
         self.layout_pages();
@@ -2868,6 +2991,10 @@ impl Controller {
         let covered = self
             .palette_mode
             .is_some_and(|mode| mode != PaletteMode::Find);
+        if self.folded().is_some() {
+            self.place_folded_grip(handle, overlay, covered);
+            return;
+        }
         let shown = self.shown_tabs();
         let views = match shown[..] {
             [a, b] if !covered && !self.fullscreen => self.live.get(&a).zip(self.live.get(&b)),
@@ -2900,7 +3027,7 @@ impl Controller {
             return;
         }
         overlay.set_bounds(Some(&bounds));
-        overlay.set_visible(1);
+        show_overlay(overlay);
         // The handle covers the gap, so it draws the DEV stripes there.
         let local = cfg!(target_os = "macos")
             && shown
@@ -2908,17 +3035,55 @@ impl Controller {
                 .filter_map(|id| self.session.tab(*id))
                 .any(|tab| is_local_url(&tab.url));
         let stripes = if local {
-            let color = stripe_color(self.session.space().hue, self.dark) & 0x00FF_FFFF;
+            let color =
+                stripe_color(self.session.space().hue, self.dark, self.background()) & 0x00FF_FFFF;
             // Where the window's stripes are at this corner of the handle.
             let shift = (bounds.x + bounds.y - content.y - content.height).rem_euclid(12);
             format!("\"#{color:06x}\", {shift}")
         } else {
             "null".to_owned()
         };
-        run_js(handle, &format!("window.stripes&&stripes({stripes})"));
+        run_js(
+            handle,
+            &format!("window.stripes&&(stripes({stripes}),folded(false))"),
+        );
+    }
+
+    /// While a page is collapsed, a short handle stays at the edge it went
+    /// to. Short, as the window and the sidebar are resized there too.
+    fn place_folded_grip(&self, handle: &BrowserView, overlay: &OverlayController, covered: bool) {
+        if covered || self.fullscreen {
+            overlay.set_visible(0);
+            return;
+        }
+        let first = self
+            .split
+            .is_some_and(|(a, _)| self.split_folded == Some(a));
+        let (content, pages) = (self.content.bounds(), self.pages.bounds());
+        let bounds = folded_grip(
+            Rect {
+                x: content.x + pages.x,
+                y: content.y + pages.y,
+                ..pages
+            },
+            self.split_stacked,
+            first,
+            // The strip that makes the sidebar peek out is in the left gap.
+            !self.session.sidebar_visible,
+        );
+        overlay.set_bounds(Some(&bounds));
+        show_overlay(overlay);
+        run_js(handle, "window.stripes&&(stripes(null),folded(true))");
     }
 
     fn drag_split(&mut self, phase: &str, dx: c_int, dy: c_int) {
+        // A click or a pull on the handle of a collapsed page.
+        if self.folded().is_some() {
+            if phase == "end" {
+                self.unfold_split();
+            }
+            return;
+        }
         let Some(first) = self.split.and_then(|(a, _)| self.live.get(&a)) else {
             return;
         };
@@ -2938,10 +3103,20 @@ impl Controller {
                     return;
                 };
                 self.split_share = split_share(start + delta, total);
+                self.split_drag_past = past_edge(start + delta, total);
             }
             "reset" => self.split_share = crate::model::EVEN_SHARE,
             _ => {
-                self.split_drag_start = None;
+                let start = self.split_drag_start.take();
+                // Let go near the window's edge: that page collapses, and
+                // comes back at the size it had.
+                if let (Some(first), Some(start), Some((a, b))) =
+                    (self.split_drag_past.take(), start, self.split)
+                {
+                    self.split_share = split_share(start, total);
+                    self.fold_split(if first { a } else { b });
+                    return;
+                }
                 self.remember_split();
                 self.changed();
                 return;
@@ -3005,7 +3180,7 @@ impl Controller {
             );
             pages.retain(|(r, _)| r.width > 0 && r.height > 0);
             let gap = if self.fullscreen { 0.0 } else { GAP as f64 };
-            let stripes = stripe_color(self.session.space().hue, self.dark);
+            let stripes = stripe_color(self.session.space().hue, self.dark, self.background());
             crate::mac::set_page_corners(
                 window,
                 &pages,
@@ -3048,6 +3223,10 @@ impl Controller {
         {
             let (title, url) = (tab.display_title().to_owned(), tab.url.clone());
             self.bug_log("switch tab", &title, Some(&url));
+        }
+        // Going to the collapsed page brings it back.
+        if self.split_folded == Some(id) {
+            self.split_folded = None;
         }
         self.session.space_mut().active = Some(id);
         if let Some(tab) = self.session.tab_mut(id) {
@@ -4198,11 +4377,7 @@ impl Controller {
             }
         };
         overlay.set_bounds(Some(&bounds));
-        // Showing an overlay also raises it and gives it the keyboard, even if
-        // it was visible: folding would take it from the command bar.
-        if overlay.is_visible() == 0 {
-            overlay.set_visible(1);
-        }
+        show_overlay(overlay);
     }
 
     /// Puts the drag handle over the gap between the pages and the active
@@ -4248,7 +4423,7 @@ impl Controller {
             return;
         }
         overlay.set_bounds(Some(&bounds));
-        overlay.set_visible(1);
+        show_overlay(overlay);
     }
 
     fn place_palette(&self) {
@@ -4446,6 +4621,7 @@ impl Controller {
             "active": active,
             "split": self.split.map(|(a, b)| [a, b]),
             "split_stacked": self.split_stacked,
+            "split_folded": self.folded(),
             "nav": {
                 "url": active_tab.map(|t| t.url.as_str()),
                 "title": active_tab.map(|t| t.display_title()),
@@ -4789,6 +4965,12 @@ mod tests {
         assert_eq!(split_share(-300, 1000), 200);
         assert_eq!(split_share(5000, 1000), 800);
         assert_eq!(split_share(0, 400), 250);
+        // Dragged on towards an edge, the page there collapses.
+        assert_eq!(past_edge(150, 1000), None);
+        assert_eq!(past_edge(99, 1000), Some(true));
+        assert_eq!(past_edge(-50, 1000), Some(true));
+        assert_eq!(past_edge(901, 1000), Some(false));
+        assert_eq!(past_edge(210, 400), None);
     }
 
     #[test]

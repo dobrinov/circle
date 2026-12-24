@@ -12,6 +12,9 @@
       body.col::after { width: 3px; height: 36px; }
       body.row::after { width: 36px; height: 3px; }
       body:hover::after, body.dragging::after { opacity: 1; }
+      body.folded::after { opacity: 0.8; }
+      body.col.folded::after { width: 4px; height: 56px; }
+      body.row.folded::after { width: 56px; height: 4px; }
     </style>
   </head>
   <body>

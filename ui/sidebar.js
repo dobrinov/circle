@@ -1013,6 +1013,9 @@
     items.push({ text: "Copy Link", run: () => circle.send({ cmd: "copy_url", id }) });
     items.push({ text: "Duplicate", run: () => circle.send({ cmd: "duplicate", id }) });
     if (savedSplit(id) || (state.split && state.split.includes(id))) {
+      if (state.split?.includes(id)) {
+        items.push({ text: state.split_folded ? "Show Both Sides" : "Collapse the Other Side", run: () => circle.send({ cmd: "fold_split", id }) });
+      }
       items.push({ text: "Separate Split View", run: () => circle.send({ cmd: "unsplit", id }) });
     } else if (state.active && state.active !== id) {
       items.push({ text: "Open in Split View", run: () => circle.send({ cmd: "split", id }) });
