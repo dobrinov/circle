@@ -251,9 +251,9 @@
       const parsed = new URL(url);
       if (/^https?:$/.test(parsed.protocol)) path = (parsed.pathname + parsed.search).replace(/\/$/, "");
     } catch {}
-    $("url").innerHTML = url
-      ? `${secure ? LOCK_ICON : ""}<span class="text ellipsis">${circle.esc(shown)}<span class="path">${circle.esc(path)}</span></span>${local ? DEV_BADGE : ""}`
-      : '<span class="text ellipsis" style="color:var(--muted)">Search or enter address</span>';
+    circle.html($("url"), url
+      ? `${secure ? `<button data-site-info title="Connection and certificate" aria-label="Connection and certificate">${LOCK_ICON}</button>` : ""}<span class="text ellipsis">${circle.esc(shown)}<span class="path">${circle.esc(path)}</span></span>${local ? DEV_BADGE : ""}`
+      : '<span class="text ellipsis" style="color:var(--muted)">Search or enter address</span>');
 
     drawExtensions();
 
@@ -478,7 +478,39 @@
   $("back").onclick = () => circle.action("back");
   $("forward").onclick = () => circle.action("forward");
   $("reload").onclick = () => circle.action(state?.nav.loading ? "stop" : "reload");
-  $("url").onclick = () => circle.action({ open_palette: "edit" });
+  $("url").onclick = (event) => {
+    if (!event.target.closest("[data-site-info]")) return circle.action({ open_palette: "edit" });
+    event.stopPropagation();
+    if (menu.classList.contains("open") && menu.classList.contains("site")) return hideMenu();
+    circle.send({ cmd: "site_info", peek: isPeek });
+  };
+
+  // The card under the padlock: the page's connection and certificate.
+  circle.siteInfo = (info) => {
+    const cert = info.certificate;
+    const date = (ms) => new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    const who = (p) => [p?.name, p?.organization].filter((name, i, all) => name && all.indexOf(name) === i).map(circle.esc).join("<br>");
+    const rows = cert
+      ? [["Issued to", who(cert.subject)], ["Issued by", who(cert.issuer)], ["Valid", `${date(cert.from)} – ${date(cert.until)}`], ["Encryption", info.version]]
+      : [];
+    menu.className = "site";
+    menu.innerHTML =
+      `<div class="head">${info.secure ? "Connection is secure" : "Connection isn’t secure"}</div>` +
+      (info.problem ? `<div class="problem">${circle.esc(info.problem)}</div>` : "") +
+      (cert ? "" : '<div class="problem">This page has no certificate</div>') +
+      `<dl>${rows.filter(([, value]) => value).map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join("")}</dl>` +
+      (cert && info.viewer ? "<hr><button data-certificate>Show certificate</button>" : "");
+    menu.classList.add("open");
+    const r = $("url").getBoundingClientRect();
+    menu.style.left = `${r.left}px`;
+    menu.style.top = `${r.bottom + 4}px`;
+    menu.onclick = (e) => {
+      e.stopPropagation();
+      if (!e.target.closest("[data-certificate]")) return;
+      hideMenu();
+      circle.send({ cmd: "show_certificate" });
+    };
+  };
 
   // ----- extension buttons ---------------------------------------------------
 

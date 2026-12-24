@@ -24,11 +24,14 @@ use objc2_app_kit::{
     NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType, NSMenu, NSMenuItem, NSView,
     NSWindow, NSWindowButton, NSWindowSharingType, NSWindowStyleMask, NSWorkspace,
 };
-use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath};
 use objc2_foundation::{NSArray, NSDate, NSString, NSURL, NSUserDefaults, ns_string};
 use objc2_quartz_core::{CALayer, CAShapeLayer, CATransaction, kCAFillRuleEvenOdd};
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::c_void,
+};
 
 /// The frameless main window and the areas of it that act as a title bar
 /// (the draggable regions, in top-left-origin window points).
@@ -282,6 +285,51 @@ pub fn drag_file(browser: &cef::Browser, path: &std::path::Path) {
         &event,
         ProtocolObject::from_ref(&*source),
     );
+}
+
+#[link(name = "SecurityInterface", kind = "framework")]
+unsafe extern "C" {}
+
+#[link(name = "Security", kind = "framework")]
+unsafe extern "C" {
+    /// A new `SecCertificateRef`, or null when `data` isn't a certificate.
+    fn SecCertificateCreateWithData(allocator: *const c_void, data: &CFData) -> *mut AnyObject;
+}
+
+/// Opens the system's certificate window, as a sheet, for a site's
+/// certificate followed by the ones that vouch for it (DER encoded).
+pub fn show_certificate(chain: &[Vec<u8>]) {
+    // Core Foundation objects are Objective-C objects too.
+    let certificates: Vec<Retained<AnyObject>> = chain
+        .iter()
+        .filter_map(|der| {
+            let data = CFData::from_bytes(der);
+            unsafe { Retained::from_raw(SecCertificateCreateWithData(std::ptr::null(), &data)) }
+        })
+        .collect();
+    let Some(window) = TITLEBAR.with(|t| t.borrow().window.clone()) else {
+        return;
+    };
+    // One at a time: AppKit would queue another sheet behind the first.
+    if certificates.is_empty() || window.attachedSheet().is_some() {
+        return;
+    }
+    let certificates = NSArray::from_retained_slice(&certificates);
+    let Some(class) = AnyClass::get(c"SFCertificatePanel") else {
+        return;
+    };
+    unsafe {
+        let panel: Retained<AnyObject> = msg_send![class, sharedCertificatePanel];
+        let _: () = msg_send![
+            &*panel,
+            beginSheetForWindow: &*window,
+            modalDelegate: None::<&AnyObject>,
+            didEndSelector: None::<Sel>,
+            contextInfo: std::ptr::null_mut::<c_void>(),
+            certificates: &*certificates,
+            showGroup: true
+        ];
+    }
 }
 
 /// The frame-colored ring around one page, which rounds its corners, and the

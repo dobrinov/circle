@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod app;
 pub mod bugreport;
+pub mod certificate;
 pub mod client;
 pub mod controller;
 pub mod engine;

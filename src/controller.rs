@@ -295,6 +295,13 @@ pub enum UiCmd {
     ExtCardClose,
     /// An extension's button next to the address bar: open its popup under
     /// `rect` (CSS px in the sidebar, or the peek sidebar).
+    /// The padlock was clicked: describe the page's connection to the sidebar
+    /// (or the peek sidebar) that asked.
+    SiteInfo {
+        peek: bool,
+    },
+    /// Opens the system's window for the page's certificate (macOS).
+    ShowCertificate,
     ExtOpen {
         id: String,
         x: c_int,
@@ -2046,6 +2053,20 @@ impl Controller {
                 if let Some(download) = self.downloads.iter().find(|d| d.id == id) {
                     reveal(&download.path);
                 }
+            }
+            UiCmd::SiteInfo { peek } => {
+                let tab = self.session.active_tab();
+                self.with_browser(tab, |browser| {
+                    let info = crate::certificate::describe(browser);
+                    let view = if peek { &self.peek } else { &self.sidebar };
+                    run_js(view, &format!("window.circle&&circle.siteInfo({info})"));
+                });
+            }
+            UiCmd::ShowCertificate => {
+                #[cfg(target_os = "macos")]
+                self.with_browser(self.session.active_tab(), |browser| {
+                    crate::mac::show_certificate(&crate::certificate::chain(browser));
+                });
             }
             UiCmd::DragDownload { id, peek } => self.drag_download(id, peek),
             UiCmd::RenameTab { id, name } => {
