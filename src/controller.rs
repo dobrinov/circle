@@ -664,6 +664,11 @@ pub enum Cmd {
     AgentIdle,
     /// Inspect the element at a point in a tab (from the context menu).
     Inspect(TabId, Point),
+    /// From an image's right-click menu, with its address.
+    CopyImage(TabId, String),
+    CopyImageUrl(String),
+    /// The image to copy, if it was found.
+    ImageToCopy(Option<client::CopiedImage>),
     /// CDP messages from a tab for the Network tool.
     NetworkCdp(TabId, Vec<String>),
     /// A docked DevTools front-end finished loading.
@@ -1583,6 +1588,27 @@ impl Controller {
             }
             Cmd::AgentIdle => self.ui_dirty = true,
             Cmd::Inspect(tab, point) => self.open_dev_tools(tab, Some(point)),
+            Cmd::CopyImage(tab, url) => {
+                if let Some(host) = self.host(tab) {
+                    client::fetch_image_to_copy(&host, &url);
+                }
+            }
+            Cmd::CopyImageUrl(url) => self.copy("image URL", |clipboard| clipboard.set_text(url)),
+            Cmd::ImageToCopy(image) => self.copy("image", |clipboard| {
+                let image = image.ok_or(arboard::Error::ContentNotAvailable)?;
+                #[cfg(target_os = "macos")]
+                {
+                    clipboard.clear()?;
+                    crate::mac::copy_png(&image.bytes);
+                    Ok(())
+                }
+                #[cfg(not(target_os = "macos"))]
+                clipboard.set_image(arboard::ImageData {
+                    width: image.width,
+                    height: image.height,
+                    bytes: image.bytes.into(),
+                })
+            }),
             Cmd::DevToolsLoaded(tab) => {
                 let side = match self.session.devtools_dock {
                     DevToolsDock::Bottom => "bottom",
@@ -3227,13 +3253,19 @@ impl Controller {
         let Some(url) = self.session.tab(id).map(|t| t.url.clone()) else {
             return;
         };
-        let copied = arboard::Clipboard::new().and_then(|mut c| c.set_text(url));
-        let message = if copied.is_ok() {
-            "Copied link"
-        } else {
-            "Couldn't copy link"
-        };
-        self.toast(message.to_owned());
+        self.copy("link", |clipboard| clipboard.set_text(url));
+    }
+
+    fn copy(
+        &mut self,
+        what: &str,
+        set: impl FnOnce(&mut arboard::Clipboard) -> Result<(), arboard::Error>,
+    ) {
+        let copied = arboard::Clipboard::new().and_then(|mut clipboard| set(&mut clipboard));
+        self.toast(match copied {
+            Ok(()) => format!("Copied {what}"),
+            Err(_) => format!("Couldn't copy {what}"),
+        });
     }
 
     /// Opens Chrome's DevTools for a tab in its own window, connected through

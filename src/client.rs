@@ -904,6 +904,63 @@ wrap_find_handler! {
     }
 }
 
+wrap_download_image_callback! {
+    struct CopyImageCallback {}
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(
+            &self,
+            _image_url: Option<&CefString>,
+            _http_status_code: c_int,
+            image: Option<&mut Image>,
+        ) {
+            controller::dispatch(Cmd::ImageToCopy(image.and_then(|image| copied_image(image))));
+        }
+    }
+}
+
+/// An image to put on the clipboard. macOS takes a PNG as it is, which keeps
+/// its colors exact; elsewhere it's the pixels (RGBA).
+pub struct CopiedImage {
+    pub width: usize,
+    pub height: usize,
+    pub bytes: Vec<u8>,
+}
+
+fn copied_image(image: &Image) -> Option<CopiedImage> {
+    let (mut width, mut height) = (0, 0);
+    #[cfg(target_os = "macos")]
+    let data = image.as_png(1.0, 1, Some(&mut width), Some(&mut height))?;
+    #[cfg(not(target_os = "macos"))]
+    let data = image.as_bitmap(
+        1.0,
+        sys::cef_color_type_t::CEF_COLOR_TYPE_RGBA_8888.into(),
+        sys::cef_alpha_type_t::CEF_ALPHA_TYPE_POSTMULTIPLIED.into(),
+        Some(&mut width),
+        Some(&mut height),
+    )?;
+    let (width, height) = (usize::try_from(width).ok()?, usize::try_from(height).ok()?);
+    let mut bytes = vec![0; data.size()];
+    data.data(Some(&mut bytes), 0);
+    (!bytes.is_empty()).then_some(CopiedImage {
+        width,
+        height,
+        bytes,
+    })
+}
+
+/// Gets an image of a page, usually from the cache, as Chromium decodes it;
+/// `Cmd::ImageToCopy` follows.
+pub fn fetch_image_to_copy(host: &BrowserHost, url: &str) {
+    host.download_image(
+        Some(&CefString::from(url)),
+        0,
+        0,
+        0,
+        Some(&mut CopyImageCallback::new()),
+    );
+}
+
 fn origin_of(url: Option<&CefString>) -> String {
     let url = string(url);
     url::Url::parse(&url)
@@ -993,6 +1050,8 @@ wrap_drag_handler! {
 
 /// Our own context menu command ids start here (CEF's MENU_ID_USER_FIRST).
 const MENU_INSPECT: c_int = 26500;
+const MENU_COPY_IMAGE: c_int = 26501;
+const MENU_COPY_IMAGE_URL: c_int = 26502;
 
 /// CEF adds this (its MENU_ID_CUSTOM_FIRST) to the ids of a page's own menu
 /// items, but not to those in submenus.
@@ -1048,7 +1107,7 @@ wrap_context_menu_handler! {
             &self,
             browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
-            _params: Option<&mut ContextMenuParams>,
+            params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
             if is_devtools(browser) {
@@ -1060,6 +1119,23 @@ wrap_context_menu_handler! {
             let (Role::Tab(_), Some(model)) = (self.role, model) else {
                 return;
             };
+            if let Some(params) = params
+                && *params.media_type().as_ref() == sys::cef_context_menu_media_type_t::CM_MEDIATYPE_IMAGE
+                && !string(Some(&CefString::from(&params.source_url()))).is_empty()
+            {
+                let more = model.count() > 0;
+                // A broken image still has an address.
+                let mut items = vec![(MENU_COPY_IMAGE_URL, "Copy Image URL")];
+                if params.has_image_contents() != 0 {
+                    items.insert(0, (MENU_COPY_IMAGE, "Copy Image"));
+                }
+                for (index, (id, label)) in items.iter().enumerate() {
+                    model.insert_item_at(index, *id, Some(&CefString::from(*label)));
+                }
+                if more {
+                    model.insert_separator_at(items.len());
+                }
+            }
             if model.count() > 0 {
                 model.add_separator();
             }
@@ -1083,13 +1159,17 @@ wrap_context_menu_handler! {
                 }
                 return 1;
             }
-            if command_id != MENU_INSPECT {
+            let (Role::Tab(tab), Some(params)) = (self.role, params) else {
                 return 0;
-            }
-            if let (Role::Tab(tab), Some(params)) = (self.role, params) {
-                let point = Point { x: params.xcoord(), y: params.ycoord() };
-                controller::dispatch(Cmd::Inspect(tab, point));
-            }
+            };
+            let image = || string(Some(&CefString::from(&params.source_url())));
+            let cmd = match command_id {
+                MENU_INSPECT => Cmd::Inspect(tab, Point { x: params.xcoord(), y: params.ycoord() }),
+                MENU_COPY_IMAGE => Cmd::CopyImage(tab, image()),
+                MENU_COPY_IMAGE_URL => Cmd::CopyImageUrl(image()),
+                _ => return 0,
+            };
+            controller::dispatch(cmd);
             1
         }
     }

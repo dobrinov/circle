@@ -9,6 +9,7 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Added
 
+- Right-click an image for *Copy Image* and *Copy Image URL*.
 - Click the padlock in the address bar to see who a site's certificate was
   issued to and by, how long it's valid and how the connection is encrypted. On
   macOS, *Show certificate* opens the system's window with all its details.

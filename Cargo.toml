@@ -49,6 +49,10 @@ rsa = { version = "0.10", default-features = false, features = ["std", "encoding
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
+# Copying images; macOS does it without (see `mac::copy_png`).
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

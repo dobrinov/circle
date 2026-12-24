@@ -21,12 +21,13 @@ use objc2_app_kit::{
     NSApp, NSApplication, NSApplicationDelegate, NSApplicationTerminateReply, NSCursor,
     NSCursorFrameResizeDirections, NSCursorFrameResizePosition, NSDragOperation, NSDraggingContext,
     NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent, NSEventMask,
-    NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType, NSMenu, NSMenuItem, NSView,
-    NSWindow, NSWindowButton, NSWindowSharingType, NSWindowStyleMask, NSWorkspace,
+    NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType, NSMenu, NSMenuItem,
+    NSPasteboard, NSPasteboardTypePNG, NSView, NSWindow, NSWindowButton, NSWindowSharingType,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath};
-use objc2_foundation::{NSArray, NSDate, NSString, NSURL, NSUserDefaults, ns_string};
+use objc2_foundation::{NSArray, NSData, NSDate, NSString, NSURL, NSUserDefaults, ns_string};
 use objc2_quartz_core::{CALayer, CAShapeLayer, CATransaction, kCAFillRuleEvenOdd};
 use std::{
     cell::{Cell, RefCell},
@@ -285,6 +286,14 @@ pub fn drag_file(browser: &cef::Browser, path: &std::path::Path) {
         &event,
         ProtocolObject::from_ref(&*source),
     );
+}
+
+/// Puts a PNG on the (just cleared) clipboard.
+pub fn copy_png(png: &[u8]) {
+    let data = NSData::with_bytes(png);
+    unsafe {
+        NSPasteboard::generalPasteboard().setData_forType(Some(&data), NSPasteboardTypePNG);
+    }
 }
 
 #[link(name = "CoreLocation", kind = "framework")]
