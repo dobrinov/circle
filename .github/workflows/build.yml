@@ -36,6 +36,7 @@ jobs:
             os: macos-latest
             target: aarch64-apple-darwin
             test: true
+            engine: true
           - name: macOS (Intel)
             os: macos-latest
             target: x86_64-apple-darwin
@@ -69,7 +70,12 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ github.workspace }}/../cef
-          key: cef-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          key: cef-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}${{ matrix.engine && format('-{0}', hashFiles('engine/version.sh', 'engine/sha256.txt')) || '' }}
+
+      # Circle's own build of CEF, which plays H.264 and AAC through macOS.
+      - name: Get Circle's engine (macOS, Apple Silicon)
+        if: matrix.engine
+        run: engine/fetch.sh "$CEF_PATH"
 
       - name: Install build tools and Chromium's libraries (Linux)
         if: runner.os == 'Linux'
@@ -167,6 +173,11 @@ jobs:
           [ -z "$APPLE_ID" ] && unset APPLE_ID
           cargo xtask dist --target ${{ matrix.target }}
 
+      # cef-dll-sys falls back to the stock engine without failing.
+      - name: Check the app has Circle's engine
+        if: matrix.engine
+        run: test -f "$(cat target/${{ matrix.target }}/release/cef-dir.txt)/engine-sha256.txt"
+
       - name: Check signature and notarization (macOS)
         if: runner.os == 'macOS' && inputs.sign
         run: |
@@ -192,23 +203,23 @@ jobs:
           ditto "$mount/Circle.app" "$RUNNER_TEMP/Circle.app"
           hdiutil detach "$mount" >/dev/null
           page="$RUNNER_TEMP/smoke.html"
-          echo "<title>ok</title><script>document.title='js-'+(6*7)</script>" > "$page"
+          echo "<title>ok</title><script>document.title='js-'+(6*7)+(MediaSource.isTypeSupported('video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"')?'-h264':'')</script>" > "$page"
           CIRCLE_PROFILE_DIR="$profile" "$RUNNER_TEMP/Circle.app/Contents/MacOS/Circle" \
             --remote-debugging-port=9333 "$page" &
           app=$!
           for _ in $(seq 60); do
-            curl -s http://127.0.0.1:9333/json/list | grep -q '"js-42"' && break
+            curl -s http://127.0.0.1:9333/json/list | grep -q '"js-42-h264"' && break
             sleep 1
           done
           list="$(curl -s http://127.0.0.1:9333/json/list)"
           kill "$app" 2>/dev/null || true
-          if ! echo "$list" | grep -q '"js-42"'; then
-            echo "::error::The signed app didn't run JavaScript in a page"
+          if ! echo "$list" | grep -q '"js-42-h264"'; then
+            echo "::error::The signed app didn't run JavaScript in a page, or lacks H.264"
             echo "$list"
             ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i circle || true
             exit 1
           fi
-          echo "Pages render and run JavaScript."
+          echo "Pages render and run JavaScript, and H.264 is supported."
 
       - name: Remove the signing keychain (macOS)
         if: always() && runner.os == 'macOS' && inputs.sign

@@ -7,6 +7,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- Videos on Facebook and other sites that only offer H.264 play on Macs with
+  Apple Silicon, using macOS's own decoders.
+
 ## [0.2.2] - 2026-12-25
 
 ### Added
