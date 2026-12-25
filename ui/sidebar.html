@@ -750,6 +750,8 @@
 
       /* The copy of the sidebar that peeks out over the page. */
       body.peek { box-shadow: inset -1px 0 0 var(--line); }
+      /* Kept at the window's right edge, it slides out as that widens. */
+      body.peek { margin-left: calc(100vw - var(--width, 100vw)); }
 
       /* Folded to the hover strip along the left edge, it covers the frame
          there, so for a dev server page it draws the frame's stripes too
@@ -760,7 +762,7 @@
         :root { --stripe: hsl(var(--hue) 24% 30% / 0.85); }
       }
       @media (max-width: 24px) {
-        body.peek { box-shadow: none; }
+        body.peek { box-shadow: none; margin-left: 0; }
         body.peek > * { visibility: hidden; }
         body.peek.local-frame {
           background:

@@ -227,6 +227,7 @@
   function draw() {
     document.body.classList.add(state.platform);
     document.body.style.width = `${state.sidebar_width}px`;
+    document.body.style.setProperty("--width", `${state.sidebar_width}px`);
     if (!isPeek) document.body.classList.toggle("collapsed", !state.sidebar_visible);
     document.body.classList.toggle("dimmed", !!state.palette?.backdrop);
     if (isPeek) {

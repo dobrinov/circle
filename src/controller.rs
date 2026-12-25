@@ -55,6 +55,8 @@ const GAP: c_int = 8;
 #[cfg(target_os = "macos")]
 const PAGE_RADIUS: f64 = 8.0;
 const SIDEBAR_ANIMATION_MS: f64 = 260.0;
+/// The sidebar peeking out over the page, and folding away again.
+const PEEK_ANIMATION_MS: f64 = 200.0;
 const FRAME_MS: i64 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -662,6 +664,7 @@ pub enum Cmd {
     Save,
     Tick,
     AnimateSidebar,
+    AnimatePeek,
     /// A page view moved or resized.
     PageLayout,
     /// A short notice shown at the bottom of the sidebar.
@@ -793,6 +796,7 @@ enum Timer {
     Save,
     Tick,
     Animate,
+    AnimatePeek,
     AgentIdle,
     /// Shows the command bar even if its backdrop isn't ready yet.
     ShowPalette(u64),
@@ -836,6 +840,7 @@ wrap_task! {
                 Timer::Google => Cmd::GooglePoll,
                 Timer::GoogleAgain => Cmd::GoogleAgain,
                 Timer::Animate => Cmd::AnimateSidebar,
+                Timer::AnimatePeek => Cmd::AnimatePeek,
                 Timer::AgentIdle => Cmd::AgentIdle,
                 Timer::ShowPalette(generation) => Cmd::ShowPalette(generation),
                 Timer::UpdateCheck => Cmd::CheckUpdates,
@@ -969,6 +974,9 @@ pub struct Controller {
     start_ready: bool,
     peek_overlay: Option<OverlayController>,
     peek_open: bool,
+    /// How far the peek sidebar is out, in points.
+    peek_width: f64,
+    peek_animation: Option<SidebarAnimation>,
     peek_ready: bool,
     /// The hidden page that encodes videos, created on first use.
     recorder: Option<(BrowserView, Option<OverlayController>)>,
@@ -1110,8 +1118,12 @@ struct SidebarAnimation {
 }
 
 /// Fast start, gentle landing: close to CSS `cubic-bezier(0.32, 0.72, 0, 1)`.
-fn ease_out(t: f64) -> f64 {
-    1.0 - (1.0 - t).powi(4)
+fn ease_in_out(t: f64) -> f64 {
+    if t < 0.5 {
+        4.0 * t.powi(3)
+    } else {
+        1.0 - (2.0 - 2.0 * t).powi(3) / 2.0
+    }
 }
 
 /// CSS-compatible HSL to opaque ARGB.
@@ -1314,6 +1326,8 @@ impl Controller {
             start_ready: false,
             peek_overlay: None,
             peek_open: false,
+            peek_width: f64::from(PEEK_STRIP),
+            peek_animation: None,
             peek_ready: false,
             recorder: None,
             recorder_ready: false,
@@ -1547,6 +1561,7 @@ impl Controller {
                 self.save();
             }
             Cmd::AnimateSidebar => self.step_sidebar_animation(),
+            Cmd::AnimatePeek => self.step_peek_animation(),
             Cmd::PageLayout => self.update_page_corners(),
             Cmd::Toast(text) => self.toast(text),
             Cmd::RecorderJs(code) => {
@@ -2132,8 +2147,16 @@ impl Controller {
                 }
             }
             UiCmd::Peek { open } => {
-                self.peek_open = open && !self.session.sidebar_visible;
-                self.place_peek();
+                let open = open && !self.session.sidebar_visible;
+                if open != self.peek_open {
+                    self.peek_open = open;
+                    self.peek_animation = Some(SidebarAnimation {
+                        start: std::time::Instant::now(),
+                        from: self.peek_width,
+                        to: self.peek_target(),
+                    });
+                    self.step_peek_animation();
+                }
             }
             UiCmd::DeleteSpace { id } => self.delete_space(id),
             UiCmd::SwitchSpace { id } => {
@@ -3950,6 +3973,8 @@ impl Controller {
     fn set_sidebar_visible(&mut self, visible: bool) {
         self.session.sidebar_visible = visible;
         self.peek_open = false;
+        self.peek_animation = None;
+        self.peek_width = self.peek_target();
         run_js(
             &self.sidebar,
             &format!("window.circle&&circle.animate({visible})"),
@@ -3998,12 +4023,34 @@ impl Controller {
         }
     }
 
+    fn peek_target(&self) -> f64 {
+        f64::from(if self.peek_open {
+            self.session.sidebar_width
+        } else {
+            PEEK_STRIP
+        })
+    }
+
+    fn step_peek_animation(&mut self) {
+        let Some(animation) = &self.peek_animation else {
+            return;
+        };
+        let t = (animation.start.elapsed().as_secs_f64() * 1000.0 / PEEK_ANIMATION_MS).min(1.0);
+        self.peek_width = animation.from + (animation.to - animation.from) * ease_in_out(t);
+        if t >= 1.0 {
+            self.peek_animation = None;
+        } else {
+            schedule(Timer::AnimatePeek, FRAME_MS);
+        }
+        self.place_peek();
+    }
+
     fn step_sidebar_animation(&mut self) {
         let Some(animation) = &self.sidebar_animation else {
             return;
         };
         let t = (animation.start.elapsed().as_secs_f64() * 1000.0 / SIDEBAR_ANIMATION_MS).min(1.0);
-        self.sidebar_width = animation.from + (animation.to - animation.from) * ease_out(t);
+        self.sidebar_width = animation.from + (animation.to - animation.from) * ease_in_out(t);
         if t >= 1.0 {
             self.sidebar_animation = None;
             self.place_recbar();
@@ -4351,7 +4398,13 @@ impl Controller {
         }
         let area = self.content.bounds();
         let height = area.y + area.height + area.y.min(GAP);
-        let bounds = if self.peek_open {
+        // Its page keeps to the right edge, so it slides as this grows.
+        let width = if self.peek_open && self.peek_animation.is_none() {
+            self.session.sidebar_width
+        } else {
+            self.peek_width.round() as c_int
+        };
+        let bounds = if width > PEEK_STRIP {
             // It sits on the window's left edge, so it follows the window's
             // own rounded corners there (its view exists only once shown).
             #[cfg(target_os = "macos")]
@@ -4365,7 +4418,7 @@ impl Controller {
             Rect {
                 x: 0,
                 y: 0,
-                width: self.session.sidebar_width,
+                width,
                 height,
             }
         } else {
