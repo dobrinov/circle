@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-25
+
 ### Added
 
 - Right-click an image for *Copy Image* and *Copy Image URL*.
