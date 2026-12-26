@@ -7,6 +7,12 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Links that open another app, such as Slack, Zoom or your email app, showed
+  "This site can't be reached". Circle now asks if the site may open the app,
+  and remembers it for that site if you allow it. Email links open right away.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

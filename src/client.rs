@@ -461,12 +461,33 @@ wrap_request_handler! {
         fn on_before_browse(
             &self,
             browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             request: Option<&mut Request>,
-            _user_gesture: c_int,
+            user_gesture: c_int,
             _is_redirect: c_int,
         ) -> c_int {
             let url = request.as_ref().map(|r| CefString::from(&r.url()).to_string()).unwrap_or_default();
+            // Links for other apps never load, so the page stays as it is.
+            if matches!(self.role, Role::Tab(_) | Role::Popup) && crate::external::scheme(&url).is_some() {
+                let address = |frame: &Frame| origin_of(Some(&CefString::from(&frame.url())));
+                let page = browser.and_then(|b| b.main_frame()).map(|f| address(&f)).unwrap_or_default();
+                // A frame just made for the link has no address: it's the page's.
+                let origin = frame
+                    .map(|f| address(f))
+                    .filter(|origin| controller::is_web_origin(origin))
+                    .unwrap_or_else(|| page.clone());
+                let clicked = user_gesture != 0;
+                // Ads and other embedded sites can't ask by themselves.
+                if clicked || origin == page {
+                    controller::dispatch(Cmd::OpenExternal {
+                        url,
+                        tab: match self.role { Role::Tab(id) => Some(id), _ => None },
+                        origin,
+                        clicked,
+                    });
+                }
+                return 1;
+            }
             match self.role {
                 // An extension's popup shows only extension pages.
                 Role::ExtPopup => {

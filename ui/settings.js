@@ -377,12 +377,12 @@
           .map((key) => {
             const [kind, ...rest] = key.split(":");
             const origin = rest.join(":");
-            const what = kind === "media" ? "Camera and microphone" : "Notifications, location and other requests";
+            const what = kind === "media" ? "Camera and microphone" : kind.startsWith("app-") ? `Opens ${circle.esc(kind.slice(4))} links in their app` : "Notifications, location and other requests";
             return `<div class="row grant"><div class="label">${circle.esc(circle.host(origin) || origin)}<small>${what}</small></div>
               <div class="value"><button class="button" data-forget="${circle.esc(key)}">Forget</button></div></div>`;
           })
           .join("")
-      : `<div class="empty">Sites you allow to use your camera, microphone or location will appear here.</div>`;
+      : `<div class="empty">Sites you allow to use your camera, microphone or location, or to open other apps, will appear here.</div>`;
 
     const ext = s.extensions || { list: [] };
     extensions = ext.list;

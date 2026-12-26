@@ -521,6 +521,12 @@ pub struct DownloadInfo {
 pub enum PermissionCallback {
     Media(MediaAccessCallback),
     Prompt(PermissionPromptCallback),
+    /// Open this link in another app.
+    App {
+        url: String,
+        scheme: String,
+        app: Option<String>,
+    },
 }
 
 pub struct PermissionRequest {
@@ -541,8 +547,34 @@ impl PermissionRequest {
     }
 
     fn grant_key(&self) -> String {
-        let kind = if self.media { "media" } else { "prompt" };
+        let kind = match &self.callback {
+            PermissionCallback::App { scheme, .. } => {
+                return format!("app-{scheme}:{}", self.origin);
+            }
+            _ if self.media => "media",
+            _ => "prompt",
+        };
         format!("{kind}:{}", self.origin)
+    }
+
+    /// What a link would open, if that's what is being asked.
+    fn app(&self) -> Option<String> {
+        match &self.callback {
+            PermissionCallback::App { scheme, app, .. } => Some(
+                app.clone()
+                    .unwrap_or_else(|| format!("another app ({scheme} link)")),
+            ),
+            _ => None,
+        }
+    }
+
+    /// Whether allowing this lasts. Opening apps needs a secure site, as
+    /// anyone on the network can pretend to be the others.
+    fn can_remember(&self) -> bool {
+        match self.callback {
+            PermissionCallback::App { .. } => self.origin.starts_with("https://"),
+            _ => is_web_url(&self.origin),
+        }
     }
 
     fn describe(&self) -> Vec<&'static str> {
@@ -604,6 +636,11 @@ impl PermissionRequest {
             } else {
                 PermissionRequestResult::DENY
             }),
+            PermissionCallback::App { url, scheme, .. } => {
+                if allow && !crate::external::open(&url) {
+                    dispatch(Cmd::Toast(format!("No app opens {scheme} links")));
+                }
+            }
         }
     }
 }
@@ -660,6 +697,13 @@ pub enum Cmd {
     },
     Download(DownloadInfo),
     Permission(PermissionRequest),
+    /// A page went to a link for another app (see `external.rs`).
+    OpenExternal {
+        url: String,
+        tab: Option<TabId>,
+        origin: String,
+        clicked: bool,
+    },
     PermissionDismissed(u64),
     Save,
     Tick,
@@ -1512,7 +1556,14 @@ impl Controller {
                 background,
                 opener,
             } => {
-                self.open_tab(&url, !background, opener);
+                if crate::external::scheme(&url).is_some() {
+                    // Pages only get here when clicked.
+                    let page = opener.and_then(|id| self.session.tab(id));
+                    let origin = page.map(|t| web_origin(&t.url)).unwrap_or_default();
+                    self.open_external(url, opener, origin, true);
+                } else {
+                    self.open_tab(&url, !background, opener);
+                }
             }
             // The window waits for extensions to load: so do links that started
             // Circle, as a page without a window crashes Chromium.
@@ -1551,6 +1602,12 @@ impl Controller {
             }
             Cmd::Download(info) => self.add_download(info),
             Cmd::Permission(request) => self.request_permission(request),
+            Cmd::OpenExternal {
+                url,
+                tab,
+                origin,
+                clicked,
+            } => self.open_external(url, tab, origin, clicked),
             Cmd::PermissionDismissed(cef_id) => {
                 self.prompts
                     .retain(|p| p.request.cef_prompt_id != Some(cef_id));
@@ -1834,6 +1891,13 @@ impl Controller {
             UiCmd::Navigate { input, new_tab } => {
                 let url = self.session.resolve_input(&input);
                 self.close_palette();
+                // Typed by the person themselves, so there's no site to ask about.
+                if let Some(scheme) = crate::external::scheme(&url) {
+                    if crate::external::is_denied(&scheme) || !crate::external::open(&url) {
+                        self.toast(format!("No app opens {scheme} links"));
+                    }
+                    return;
+                }
                 match self.session.active_tab() {
                     Some(id) if !new_tab => self.navigate(id, &url),
                     _ => {
@@ -2178,7 +2242,7 @@ impl Controller {
                     // all share "null").
                     if allow
                         && !self.session.is_private_tab(prompt.request.tab)
-                        && is_web_url(&prompt.request.origin)
+                        && prompt.request.can_remember()
                     {
                         *self
                             .session
@@ -3949,6 +4013,58 @@ impl Controller {
         self.ui_dirty = true;
     }
 
+    /// Opens a link in the app it belongs to. Email links open right away
+    /// when clicked; for others the site needs permission.
+    fn open_external(&mut self, url: String, tab: Option<TabId>, origin: String, clicked: bool) {
+        let Some(scheme) = crate::external::scheme(&url) else {
+            return;
+        };
+        let Some(tab) = tab.or(self.session.active_tab()) else {
+            return;
+        };
+        // A new tab sent straight on to an app has no page yet, only the
+        // address it was opened with.
+        let origin = if is_web_origin(&origin) {
+            origin
+        } else {
+            self.session
+                .tab(tab)
+                .map(|t| web_origin(&t.url))
+                .unwrap_or_default()
+        };
+        if crate::external::is_denied(&scheme) || !(clicked || is_web_origin(&origin)) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        let app = {
+            let app = crate::external::app_name(&url);
+            if app.is_none() {
+                self.toast(format!("No app opens {scheme} links"));
+                return;
+            }
+            app
+        };
+        #[cfg(not(target_os = "macos"))]
+        let app = None;
+        let mail = scheme == "mailto" && clicked;
+        let request = PermissionRequest {
+            tab,
+            cef_prompt_id: None,
+            origin,
+            mask: 1,
+            media: false,
+            callback: PermissionCallback::App { url, scheme, app },
+        };
+        if mail {
+            request.finish(true);
+            return;
+        }
+        // Asking again replaces the question instead of piling up.
+        let key = request.grant_key();
+        self.prompts.retain(|p| p.request.grant_key() != key);
+        self.request_permission(request);
+    }
+
     /// A site was allowed something that macOS has to allow Circle as well.
     /// (It asks about the camera and microphone by itself.)
     fn ask_macos(&mut self, request: &PermissionRequest) {
@@ -4658,6 +4774,7 @@ impl Controller {
                     "id": p.id,
                     "origin": p.request.origin,
                     "kinds": p.request.describe(),
+                    "app": p.request.app(),
                 })
             })
             .collect();
@@ -4864,6 +4981,20 @@ pub fn tab_is_private(tab: TabId) -> bool {
 
 /// Pages agents may open and drive: the web, not local files or Circle's
 /// own pages.
+/// Whether this is the origin of a website, not a local file's or none.
+pub fn is_web_origin(origin: &str) -> bool {
+    origin.starts_with("https://") || origin.starts_with("http://")
+}
+
+/// The origin of a website's address, or nothing.
+fn web_origin(url: &str) -> String {
+    url::Url::parse(url)
+        .map(|u| u.origin().ascii_serialization())
+        .ok()
+        .filter(|origin| is_web_origin(origin))
+        .unwrap_or_default()
+}
+
 pub fn is_web_url(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
     lower.starts_with("https://") || lower.starts_with("http://") || lower == "about:blank"

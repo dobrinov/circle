@@ -699,6 +699,25 @@ fn handle_window_chrome(event: &NSEvent) -> bool {
     }
 }
 
+/// The name of the app that opens `url`, if there is one.
+pub fn app_for_url(url: &str) -> Option<String> {
+    let url = NSURL::URLWithString(&NSString::from_str(url))?;
+    let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url)?;
+    let path = app.path()?.to_string();
+    Some(
+        std::path::Path::new(&path)
+            .file_stem()?
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+/// Opens `url` in the app registered for it.
+pub fn open_url(url: &str) -> bool {
+    NSURL::URLWithString(&NSString::from_str(url))
+        .is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
+}
+
 /// Gives an overlay (the split handle, the sidebar peeking out) the keyboard
 /// before a press on it. Otherwise that press is spent on it: with the
 /// keyboard in a page, the first drag of the split handle did nothing.

@@ -327,7 +327,7 @@
     // Permission prompts
     $("prompts").innerHTML = state.prompts
       .map(
-        (p) => `<div class="card"><b>${circle.esc(circle.host(p.origin))}</b> wants to use ${circle.esc(p.kinds.join(", "))}.
+        (p) => `<div class="card"><b>${circle.esc(circle.host(p.origin) || "This page")}</b> wants to ${p.app ? `open ${circle.esc(p.app)}` : `use ${circle.esc(p.kinds.join(", "))}`}.
           <div class="row"><button data-deny="${p.id}">Block</button><button class="primary" data-allow="${p.id}">Allow</button></div></div>`,
       )
       .join("");
