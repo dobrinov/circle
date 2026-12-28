@@ -7,6 +7,19 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- `circle://extensions`: a page to see and manage your extensions, with the
+  details of each one. It replaces the Extensions section in Settings.
+- Reload an extension, from that page or by right-clicking its icon. It keeps
+  the extension's data, and starts a waiting update without a restart.
+- Circle's own pages open by their short address, such as `circle://history`.
+
+### Changed
+
+- Extensions no longer add buttons next to the address bar. The puzzle button
+  shows all their icons, and *Manage Extensions*. Right-click an icon for more.
+
 ## [0.3.3] - 2026-12-28
 
 ### Added

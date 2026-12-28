@@ -30,6 +30,9 @@ Written in Rust on top of Chromium via the
   Drag the gap between the pages to resize them. `⌘⇧\` collapses the side
   you're not on, and brings it back; so does dragging the gap to the edge, and
   clicking the handle that stays there
+- **Chrome extensions**: add them from their Chrome Web Store page, open them
+  from the puzzle button next to the address, manage them at
+  `circle://extensions`
 - **Find in page** (`⌘F`), downloads list, site permission prompts in the sidebar
 - Drag tabs between favorites, pinned, today and other spaces; right-click for more
 - **Developer tools** (`⌥⌘I`, View › Developer, or right-click › Inspect Element),

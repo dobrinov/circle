@@ -1,0 +1,92 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Extensions</title>
+    <link rel="stylesheet" href="common.css" />
+    <style>
+      html, body { background: var(--panel); color: var(--panel-fg); height: auto; min-height: 100%; overflow: auto; }
+      main { max-width: 1080px; margin: 0 auto; padding: 22px 24px 64px; }
+      [hidden] { display: none !important; }
+
+      header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 0; background: var(--panel); }
+      h1 { margin: 0 6px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+      .search { flex: 1; min-width: 180px; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 9px; background: var(--panel-select); }
+      .search svg { width: 15px; height: 15px; flex: none; stroke: var(--panel-muted); fill: none; stroke-width: 2; stroke-linecap: round; }
+      .search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; font-size: 14px; user-select: text; }
+
+      .button { height: 32px; padding: 0 14px; border-radius: 8px; background: var(--panel-select); font-weight: 600; flex: none; }
+      .button:hover { background: color-mix(in srgb, var(--panel-fg) 12%, transparent); }
+      .button.danger { color: hsl(0 70% 50%); }
+      .button.danger.sure { color: white; background: hsl(0 65% 48%); }
+      .button.primary { background: var(--panel-fg); color: var(--panel); }
+      .button.primary:hover { opacity: 0.88; }
+      .icon-btn { width: 32px; padding: 0; display: grid; place-items: center; }
+      .icon-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+      .switch { position: relative; width: 38px; height: 22px; flex: none; border-radius: 11px; background: color-mix(in srgb, var(--panel-fg) 22%, transparent); transition: background 0.15s; }
+      .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: white; box-shadow: 0 1px 2px hsl(0 0% 0% / 0.3); transition: transform 0.15s; }
+      .switch[aria-checked="true"] { background: var(--accent); }
+      .switch[aria-checked="true"]::after { transform: translateX(16px); }
+
+      #restart { display: flex; align-items: center; gap: 16px; margin: 6px 0 14px; padding: 12px 16px; border-radius: 12px; background: var(--panel-select); }
+      #restart div { flex: 1; }
+      small { display: block; margin-top: 2px; font-size: 12px; color: var(--panel-muted); }
+
+      #list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 6px; }
+      .card { display: flex; flex-direction: column; min-height: 176px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+      .top { display: flex; gap: 14px; flex: 1; min-width: 0; }
+      .ext-icon { width: 36px; height: 36px; flex: none; border-radius: 8px; object-fit: contain; }
+      svg.ext-icon { padding: 7px; background: var(--panel-select); color: var(--panel-muted); stroke: currentColor; fill: none; stroke-width: 1.4; stroke-linejoin: round; }
+      .off .ext-icon { filter: grayscale(1); opacity: 0.5; }
+      .about { flex: 1; min-width: 0; }
+      .about b { font-size: 14px; overflow-wrap: anywhere; }
+      .version { margin-left: 6px; font-size: 12px; color: var(--panel-muted); }
+      .desc { margin: 4px 0 0; color: var(--panel-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+      .off .about { opacity: 0.6; }
+      .status { color: var(--accent); }
+      .error { color: hsl(0 65% 50%); overflow-wrap: anywhere; }
+      .actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+      .actions .grow { flex: 1; }
+
+      #details { max-width: 680px; margin: 10px auto 0; }
+      .title { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+      .title h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+      .rows { border: 1px solid var(--line); border-radius: 12px; }
+      .row { padding: 13px 16px; }
+      .row + .row { border-top: 1px solid var(--line); }
+      .row.line { display: flex; align-items: center; gap: 16px; }
+      .row.line > :first-child { flex: 1; }
+      .row b { font-weight: 600; }
+      .row p, .row ul { margin: 4px 0 0; color: var(--panel-muted); user-select: text; overflow-wrap: anywhere; }
+      .row ul { padding-left: 18px; }
+
+      .empty { grid-column: 1 / -1; padding: 60px 10px; text-align: center; color: var(--panel-muted); font-size: 14px; }
+      .note { margin-top: 22px; font-size: 12px; color: var(--panel-muted); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <button class="button icon-btn" id="back" title="All extensions" aria-label="All extensions" hidden><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" /></svg></button>
+        <h1>Extensions</h1>
+        <label class="search">
+          <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg>
+          <input id="q" type="search" placeholder="Search extensions" aria-label="Search extensions" autocomplete="off" spellcheck="false" />
+        </label>
+        <button class="button" id="store">Get extensions</button>
+        <button class="button" id="unpacked" title="Load an extension from a folder (for developers)">Load unpacked…</button>
+      </header>
+      <div id="restart" hidden>
+        <div><b>Restart to finish</b><small>Extensions you turned off keep running until Circle restarts. Your tabs come back.</small></div>
+        <button class="button primary" id="restart-now">Restart now</button>
+      </div>
+      <div id="list"></div>
+      <div id="details" hidden></div>
+      <div class="note">Add an extension from its Chrome Web Store page: Circle shows an “Add to Circle” card there. Extensions don't run in fap mode. Keyboard shortcuts and right-click menu items from extensions aren't supported yet.</div>
+    </main>
+    <script src="common.js"></script>
+    <script src="extensions.js"></script>
+  </body>
+</html>

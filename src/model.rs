@@ -832,6 +832,13 @@ impl Session {
             ]
             .iter()
             .any(|p| input.starts_with(p));
+        // Circle's own pages go by the short address the sidebar shows.
+        if let Some(page) = input.strip_prefix("circle://")
+            && let page = page.trim_end_matches('/')
+            && ["history", "settings", "extensions", "bugreport"].contains(&page)
+        {
+            return format!("circle://ui/{page}.html");
+        }
         if has_scheme {
             return input.to_owned();
         }
@@ -886,6 +893,13 @@ mod tests {
         );
         assert_eq!(s.resolve_input("localhost:3000"), "http://localhost:3000");
         assert_eq!(s.resolve_input("https://x.y/z"), "https://x.y/z");
+        for input in ["circle://extensions", "circle://extensions/"] {
+            assert_eq!(s.resolve_input(input), "circle://ui/extensions.html");
+        }
+        assert_eq!(
+            s.resolve_input("circle://ui/history.html?clear"),
+            "circle://ui/history.html?clear"
+        );
         assert!(
             s.resolve_input("rust ownership")
                 .contains("q=rust+ownership")

@@ -54,6 +54,9 @@ pub struct Extension {
     pub path: PathBuf,
     pub from_store: bool,
     pub enabled: bool,
+    /// Unused: extensions had pinned buttons up to 0.3.3. Those versions can't
+    /// read the list without it.
+    #[serde(default)]
     pub pinned: bool,
     pub installed: u64,
 }

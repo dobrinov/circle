@@ -128,7 +128,7 @@ pub enum Action {
     CheckForUpdates,
     /// Checks for updates and shows the result in Settings.
     ShowUpdates,
-    /// Settings › Extensions.
+    /// The extensions page.
     ShowExtensions,
     /// Quits and installs the downloaded update, then relaunches.
     RestartToUpdate,
@@ -325,15 +325,14 @@ pub enum UiCmd {
         #[serde(default)]
         peek: bool,
     },
-    /// Settings: turn an extension on or off, pin its button, open its
+    /// The extensions page: turn an extension on or off, reload it, open its
     /// options, remove it, or load one unpacked.
     ExtEnable {
         id: String,
         on: bool,
     },
-    ExtPin {
+    ExtReload {
         id: String,
-        pinned: bool,
     },
     ExtOptions {
         id: String,
@@ -413,6 +412,8 @@ pub enum UiCmd {
     },
     /// The settings page loaded and wants the current values.
     SettingsReady,
+    /// The extensions page loaded and wants the list.
+    ExtensionsReady,
     /// From the bug report page: start logging (and maybe recording video)
     /// while the person reproduces the problem.
     BugReportStart {
@@ -2076,7 +2077,7 @@ impl Controller {
                 peek,
             ),
             UiCmd::ExtEnable { id, on } => self.set_extension_enabled(&id, on),
-            UiCmd::ExtPin { id, pinned } => self.set_extension_pinned(&id, pinned),
+            UiCmd::ExtReload { id } => self.reload_extension(&id),
             UiCmd::ExtOptions { id } => {
                 self.close_palette();
                 self.open_extension_options(&id);
@@ -2213,6 +2214,7 @@ impl Controller {
                     None => self.push_settings(),
                 }
             }
+            UiCmd::ExtensionsReady => self.push_extensions_page(),
             UiCmd::BugReportStart { video } => self.start_bug_report(video),
             UiCmd::BugReportStop => self.stop_bug_report(),
             UiCmd::BugReportReady => self.push_bug_report(),
@@ -2589,7 +2591,10 @@ impl Controller {
                 self.show_settings_section("updates");
                 self.handle_action(Action::CheckForUpdates);
             }
-            Action::ShowExtensions => self.show_settings_section("extensions"),
+            Action::ShowExtensions => {
+                self.close_palette();
+                self.show_page("circle://ui/extensions.html");
+            }
             Action::RestartToUpdate | Action::Restart => {
                 crate::updater::relaunch_after_update();
                 self.handle_action(Action::Quit);
@@ -3817,7 +3822,6 @@ impl Controller {
             "passwords_error": self.vault_error,
             "passwords_import": self.password_import.as_ref().map(|i| i.json()),
             "update": self.update_json(),
-            "extensions": self.extensions_settings_json(),
         })
     }
 

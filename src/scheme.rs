@@ -195,6 +195,16 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../ui/history.js"),
     ),
     (
+        "/extensions.html",
+        "text/html",
+        include_bytes!("../ui/extensions.html"),
+    ),
+    (
+        "/extensions.js",
+        "text/javascript",
+        include_bytes!("../ui/extensions.js"),
+    ),
+    (
         "/network.html",
         "text/html",
         include_bytes!("../ui/network.html"),
@@ -230,13 +240,18 @@ fn request_body(request: &mut Request) -> Vec<u8> {
 /// Circle's pages that open in ordinary tabs (exactly these, with an
 /// optional query or fragment).
 fn is_tab_page(url: &str) -> bool {
-    ["history.html", "settings.html", "bugreport.html"]
-        .iter()
-        .any(|page| {
-            url.strip_prefix("circle://ui/")
-                .and_then(|rest| rest.strip_prefix(page))
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['?', '#']))
-        })
+    [
+        "history.html",
+        "settings.html",
+        "extensions.html",
+        "bugreport.html",
+    ]
+    .iter()
+    .any(|page| {
+        url.strip_prefix("circle://ui/")
+            .and_then(|rest| rest.strip_prefix(page))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['?', '#']))
+    })
 }
 
 /// What Circle's pages may load and run: only their own scripts, so an
@@ -287,7 +302,7 @@ wrap_scheme_handler_factory! {
             let path = url::Url::parse(&url).ok()?.path().to_owned();
 
             // Circle's own pages may use the API: the sidebar and command bar
-            // (by browser), and the history, settings and bug report pages
+            // (by browser), and the history, settings, extensions and bug report pages
             // while one is the top-level page of its tab. Websites can't
             // load or embed circle:// pages.
             let is_internal_page = frame.is_some_and(|f| {
@@ -341,8 +356,8 @@ wrap_scheme_handler_factory! {
                 }
                 let body = request_body(request);
                 return match serde_json::from_slice::<UiCmd>(&body) {
-                    // The history page is an ordinary tab, so it may only
-                    // manage history.
+                    // These pages are ordinary tabs, so they may only do what
+                    // they're for.
                     Ok(cmd)
                         if !ui_browser
                             && !matches!(
@@ -351,8 +366,9 @@ wrap_scheme_handler_factory! {
                                     | UiCmd::ClearBrowsingData { .. }
                                     | UiCmd::Settings { .. }
                                     | UiCmd::SettingsReady
+                                    | UiCmd::ExtensionsReady
                                     | UiCmd::ExtEnable { .. }
-                                    | UiCmd::ExtPin { .. }
+                                    | UiCmd::ExtReload { .. }
                                     | UiCmd::ExtOptions { .. }
                                     | UiCmd::ExtRemove { .. }
                                     | UiCmd::ExtLoadUnpacked
@@ -363,6 +379,8 @@ wrap_scheme_handler_factory! {
                                     | UiCmd::Navigate { new_tab: true, .. }
                                     | UiCmd::Action {
                                         action: Action::ShowHistory
+                                            | Action::ShowExtensions
+                                            | Action::Restart
                                             | Action::ClearBrowsingData
                                             | Action::ReportBug
                                     }
@@ -488,6 +506,7 @@ mod tests {
             "circle://ui/history.html",
             "circle://ui/history.html?clear",
             "circle://ui/settings.html#updates",
+            "circle://ui/extensions.html#abc",
             "circle://ui/bugreport.html",
         ] {
             assert!(is_tab_page(url), "{url}");

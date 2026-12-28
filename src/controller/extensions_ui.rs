@@ -1,10 +1,11 @@
 //! Chrome extensions in Circle: loading them into Chromium, the card that
 //! installs them from Chrome Web Store pages, their buttons and popups next
-//! to the address bar, and the Extensions settings.
+//! to the address bar, and the extensions page.
 //!
 //! Chromium can add an extension at any moment but can only take one away
 //! by uninstalling it, which deletes its data. So turning an extension off
-//! (or updating it) takes effect when Circle next starts.
+//! takes effect when Circle next starts. An update starts then too, or when
+//! the extension is reloaded.
 
 use super::*;
 use crate::engine;
@@ -49,6 +50,8 @@ pub enum LoadPurpose {
     Enable,
     /// A folder the person chose to load unpacked.
     Unpacked,
+    /// Loaded already; its files may have changed.
+    Reload,
 }
 
 pub(super) struct Popup {
@@ -129,10 +132,10 @@ impl Controller {
                     self.ext.put(Extension {
                         id: id.clone(),
                         version: manifest.version,
-                        path,
+                        path: path.clone(),
                         from_store: false,
                         enabled: true,
-                        pinned: manifest.popup.is_some(),
+                        pinned: false,
                         installed: now(),
                     });
                     if let Some(e) = self.ext.get_mut(&id) {
@@ -142,12 +145,36 @@ impl Controller {
                     self.load_bridge();
                     self.toast(format!("Loaded “{}”", manifest.name));
                 }
+                if matches!(purpose, LoadPurpose::Reload) {
+                    let manifest = Manifest::read(&path).unwrap_or_default();
+                    if let Some(e) = self.ext.get_mut(&id) {
+                        e.version = manifest.version;
+                    }
+                    // Also finds its icon again.
+                    self.save_extensions();
+                    // Its own pages lost their connection to it.
+                    let origin = format!("chrome-extension://{id}/");
+                    for (tab, live) in &self.live {
+                        if self
+                            .session
+                            .tab(*tab)
+                            .is_some_and(|t| t.url.starts_with(&origin))
+                            && let Some(browser) = live.view.browser()
+                        {
+                            browser.reload();
+                        }
+                    }
+                    self.toast(format!("Reloaded “{}”", manifest.name));
+                }
             }
             Err(err) => {
                 let key = expected.unwrap_or_else(|| path.display().to_string());
                 eprintln!("circle: couldn't load extension {key}: {err}");
                 if matches!(purpose, LoadPurpose::Unpacked) {
                     self.toast(format!("Couldn't load the extension: {err}"));
+                }
+                if matches!(purpose, LoadPurpose::Reload) {
+                    self.toast(format!("Couldn't reload the extension: {err}"));
                 }
                 if let Some(offer) = self.ext_offer.as_mut().filter(|o| o.id == key) {
                     offer.stage = Stage::Failed(err.clone());
@@ -160,7 +187,7 @@ impl Controller {
             self.show_window_once();
         }
         self.ui_dirty = true;
-        self.push_settings();
+        self.push_extensions_page();
     }
 
     /// Creates the main window, once (after extensions loaded, or gave up).
@@ -211,8 +238,8 @@ impl Controller {
                     "enabled": e.enabled,
                     "running": loaded.is_some(),
                     "options": manifest.options.is_some(),
-                    "restart": loaded.is_some_and(|p| !e.enabled || *p != e.path),
-                    "pinned": e.pinned,
+                    "restart": !e.enabled && loaded.is_some(),
+                    "updated": e.enabled && loaded.is_some_and(|p| *p != e.path),
                     "popup": manifest.popup.is_some(),
                     "open": self.ext_popup.as_ref().is_some_and(|p| p.id == e.id),
                 })
@@ -519,7 +546,7 @@ impl Controller {
                     path: path.clone(),
                     from_store: true,
                     enabled: true,
-                    pinned: existing.as_ref().is_none_or(|e| e.pinned),
+                    pinned: false,
                     installed: existing.as_ref().map_or_else(now, |e| e.installed),
                 });
                 if let Some(e) = self.ext.get_mut(&id) {
@@ -542,7 +569,7 @@ impl Controller {
             }
             "manage" => {
                 self.hide_ext_card();
-                self.show_settings_section("extensions");
+                self.handle_action(Action::ShowExtensions);
                 return;
             }
             "close" => {
@@ -554,7 +581,7 @@ impl Controller {
         self.push_ext_card();
         self.place_ext_card();
         self.ui_dirty = true;
-        self.push_settings();
+        self.push_extensions_page();
     }
 
     pub(super) fn extension_fetched(
@@ -638,10 +665,7 @@ impl Controller {
                         state["version"] = json!(manifest.version);
                         state["warnings"] = json!(manifest.warnings);
                     }
-                    Stage::Added => {
-                        state["stage"] = json!("added");
-                        state["pinned"] = json!(self.ext.get(&offer.id).is_some_and(|e| e.pinned));
-                    }
+                    Stage::Added => state["stage"] = json!("added"),
                     Stage::Installed => {
                         state["stage"] = json!("installed");
                         state["enabled"] =
@@ -688,9 +712,29 @@ impl Controller {
         }
     }
 
-    // ----- settings ----------------------------------------------------------
+    // ----- the extensions page ----------------------------------------------------------
 
-    pub(super) fn extensions_settings_json(&self) -> Value {
+    /// Sends the list to any open extensions page.
+    pub(super) fn push_extensions_page(&self) {
+        let mut code = None;
+        for (id, live) in &self.live {
+            if self
+                .session
+                .tab(*id)
+                .is_some_and(|t| t.url.starts_with("circle://ui/extensions.html"))
+            {
+                let code = code.get_or_insert_with(|| {
+                    format!(
+                        "window.circle&&circle.render&&circle.render({})",
+                        self.extensions_page_json()
+                    )
+                });
+                run_js(&live.view, code);
+            }
+        }
+    }
+
+    fn extensions_page_json(&self) -> Value {
         let list: Vec<Value> = self
             .ext
             .items
@@ -712,29 +756,23 @@ impl Controller {
                     "from_store": e.from_store,
                     "path": (!e.from_store).then(|| e.path.display().to_string()),
                     "enabled": e.enabled,
-                    "pinned": e.pinned,
                     "running": loaded.is_some(),
                     "options": manifest.options.is_some(),
                     "warnings": manifest.warnings,
                     "error": error,
-                    // Takes effect when Circle restarts: turned off while
-                    // running, or updated.
-                    "restart": loaded.is_some_and(|p| !e.enabled || *p != e.path),
+                    "store": e.from_store.then(|| extensions::store_page(&e.id)),
+                    // Off, but Chromium runs it until Circle restarts.
+                    "restart": !e.enabled && loaded.is_some(),
+                    "updated": e.enabled && loaded.is_some_and(|p| *p != e.path),
                 })
             })
             .collect();
+        let list_restart = list.iter().any(|e| e["restart"] == true);
         json!({
             "available": engine::available(),
             "list": list,
-            "restart": self.extensions_need_restart(),
-        })
-    }
-
-    fn extensions_need_restart(&self) -> bool {
-        self.ext.items.iter().any(|e| {
-            self.ext_loaded
-                .get(&e.id)
-                .is_some_and(|p| !e.enabled || *p != e.path)
+            "hue": self.session.space().hue,
+            "restart": list_restart,
         })
     }
 
@@ -753,16 +791,22 @@ impl Controller {
             self.close_extension_popup();
         }
         self.ui_dirty = true;
-        self.push_settings();
+        self.push_extensions_page();
     }
 
-    pub(super) fn set_extension_pinned(&mut self, id: &str, pinned: bool) {
-        if let Some(extension) = self.ext.get_mut(id) {
-            extension.pinned = pinned;
-            self.save_extensions();
+    /// Loads an extension's files again, keeping what it stored. Pages that
+    /// are already open get its new content scripts when they reload.
+    pub(super) fn reload_extension(&mut self, id: &str) {
+        let Some(extension) = self.ext.get(id).filter(|e| e.enabled) else {
+            return;
+        };
+        let path = extension.path.clone();
+        // Its background script starts over, so an open popup would be stale.
+        if self.ext_popup.as_ref().is_some_and(|p| p.id == id) {
+            self.close_extension_popup();
         }
-        self.ui_dirty = true;
-        self.push_settings();
+        self.load_bridge();
+        load(path, Some(id.to_owned()), LoadPurpose::Reload);
     }
 
     pub(super) fn remove_extension(&mut self, id: String) {
@@ -807,7 +851,7 @@ impl Controller {
         }
         self.push_ext_card();
         self.ui_dirty = true;
-        self.push_settings();
+        self.push_extensions_page();
     }
 
     pub(super) fn open_extension_options(&mut self, id: &str) {
@@ -890,14 +934,14 @@ impl Controller {
         });
     }
 
-    /// A newer version is unpacked; it runs from the next start.
+    /// A newer version is unpacked; it runs from the next start or reload.
     pub(super) fn extension_updated(&mut self, id: String, path: PathBuf, version: String) {
         if let Some(extension) = self.ext.get_mut(&id) {
             extension.path = path;
             extension.version = version;
             self.save_extensions();
         }
-        self.push_settings();
+        self.push_extensions_page();
     }
 }
 

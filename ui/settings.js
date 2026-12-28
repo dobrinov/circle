@@ -25,6 +25,8 @@
   for (const link of links) {
     link.addEventListener("click", (event) => {
       event.preventDefault();
+      // Extensions have a page of their own.
+      if (link.id === "open-extensions") return circle.action("show_extensions");
       findInput.value = "";
       filter();
       showSection(link.hash.slice(1));
@@ -215,72 +217,6 @@
   $("passwords-enabled").addEventListener("click", (e) => update({ passwords_enabled: e.target.getAttribute("aria-checked") !== "true" }));
   $("passwords-offer").addEventListener("click", (e) => update({ passwords_offer: e.target.getAttribute("aria-checked") !== "true" }));
 
-  // ----- extensions -----------------------------------------------------------------
-
-  let extensions = [];
-  let removing = null; // asked once; a second click removes
-  const PIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5 13.5 6.5 11 7.5 8.5 10l.5 3-2-2-3.5 3.5M7 11 5 9m3.5 1L6 7.5 9 5l.5-2.5"/></svg>';
-  const GEAR = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2"/><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2"/></svg>';
-  const drawExtensions = () => {
-    const query = $("ext-search").value.trim().toLowerCase();
-    const list = extensions.filter((e) => !query || `${e.name} ${e.description}`.toLowerCase().includes(query));
-    $("ext-search").hidden = extensions.length < 5;
-    $("ext-list").innerHTML = list.length
-      ? list
-          .map((e) => {
-            const status = e.error
-              ? `<small class="error">${circle.esc(e.error)}</small>`
-              : e.restart
-                ? `<small class="status">${e.enabled ? "Updated; the new version starts after a restart" : "Stops when Circle restarts"}</small>`
-                : "";
-            const source = e.from_store ? "" : `<small>Unpacked · ${circle.esc(e.path)}</small>`;
-            const perms = e.warnings.length
-              ? `<details><summary>What it can do</summary><ul>${e.warnings.map((w) => `<li>${circle.esc(w)}</li>`).join("")}</ul></details>`
-              : "";
-            return `<div class="row ext${e.enabled ? "" : " off"}">
-                <img class="ext-icon" src="circle://ui/ext-icon/${circle.esc(e.id)}" alt="">
-                <div class="label"><b>${circle.esc(e.name)}</b><span class="version">${circle.esc(e.version)}</span>
-                  ${e.description ? `<small class="desc">${circle.esc(e.description)}</small>` : ""}${source}${status}${perms}</div>
-                <div class="value">
-                  ${e.enabled ? `<button class="button icon-btn${e.pinned ? " on" : ""}" data-ext-pin="${e.id}" title="${e.pinned ? "Unpin from" : "Pin to"} the sidebar" aria-pressed="${e.pinned}">${PIN}</button>` : ""}
-                  ${e.options && e.running ? `<button class="button icon-btn" data-ext-options="${e.id}" title="Options">${GEAR}</button>` : ""}
-                  ${removing === e.id
-                    ? `<button class="button danger" data-ext-remove="${e.id}">Remove</button>`
-                    : `<button class="button icon-btn danger" data-ext-remove="${e.id}" title="Remove" aria-label="Remove">${TRASH}</button>`}
-                  <button class="switch" role="switch" data-ext-enable="${e.id}" aria-checked="${e.enabled}" aria-label="Turn ${circle.esc(e.name)} on or off"></button>
-                </div></div>`;
-          })
-          .join("")
-      : `<div class="empty">${extensions.length ? "No extensions match." : "No extensions yet. Open an extension's page in the Chrome Web Store and choose “Add to Circle”."}</div>`;
-    // An extension without an icon gets a plain tile.
-    for (const img of $("ext-list").querySelectorAll("img.ext-icon")) {
-      img.addEventListener("error", () => {
-        img.removeAttribute("src");
-        img.classList.add("none");
-      }, { once: true });
-    }
-  };
-  $("ext-search").addEventListener("input", drawExtensions);
-  $("ext-list").addEventListener("click", (event) => {
-    const on = (name) => event.target.closest(`[data-ext-${name}]`)?.getAttribute(`data-ext-${name}`);
-    let id;
-    if ((id = on("enable"))) return circle.send({ cmd: "ext_enable", id, on: event.target.getAttribute("aria-checked") !== "true" });
-    if ((id = on("pin"))) return circle.send({ cmd: "ext_pin", id, pinned: event.target.closest("[data-ext-pin]").getAttribute("aria-pressed") !== "true" });
-    if ((id = on("options"))) return circle.send({ cmd: "ext_options", id });
-    if ((id = on("remove"))) {
-      if (removing === id) {
-        removing = null;
-        circle.send({ cmd: "ext_remove", id });
-      } else {
-        removing = id;
-        drawExtensions();
-      }
-    }
-  });
-  $("ext-store").addEventListener("click", () => circle.send({ cmd: "ext_store" }));
-  $("ext-unpacked").addEventListener("click", () => circle.send({ cmd: "ext_load_unpacked" }));
-  $("ext-restart-now").addEventListener("click", () => circle.action("restart"));
-
   $("spotlight-blur").addEventListener("click", (e) => update({ spotlight_blur: e.target.getAttribute("aria-checked") !== "true" }));
   $("grants").addEventListener("click", (event) => {
     const button = event.target.closest("[data-forget]");
@@ -384,12 +320,6 @@
           .join("")
       : `<div class="empty">Sites you allow to use your camera, microphone or location, or to open other apps, will appear here.</div>`;
 
-    const ext = s.extensions || { list: [] };
-    extensions = ext.list;
-    $("ext-restart").hidden = !ext.restart;
-    $("ext-unpacked").hidden = ext.available === false;
-    $("ext-store").hidden = ext.available === false;
-    drawExtensions();
     if (s.section && $(`${s.section}-section`)) showSection(`${s.section}-section`);
 
     if (findInput.value) filter();

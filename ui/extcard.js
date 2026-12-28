@@ -38,7 +38,7 @@
       }
       case "added":
         card.innerHTML = `${head(s, `“${name}” is in Circle`, "Added", true)}
-          <div class="body">${s.pinned ? "Its button is next to the address bar in the sidebar." : "Find it under the puzzle button next to the address bar."}</div>
+          <div class="body">Find it under the puzzle button next to the address bar.</div>
           <div class="actions"><button class="btn quiet" data-manage>Manage</button><button class="btn primary" data-close>Done</button></div>`;
         break;
       case "installed":
