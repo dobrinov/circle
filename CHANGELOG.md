@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-28
+
 ### Added
 
 - AI agents can ask for a shorter list of a page's buttons and links: only
