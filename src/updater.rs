@@ -108,12 +108,19 @@ pub fn check(dir: PathBuf, download: bool) {
     std::thread::spawn(move || {
         let result = check_and_fetch(&dir, download);
         BUSY.store(false, Ordering::SeqCst);
-        let status = match result {
-            Ok(status) => status,
-            Err(error) => Status::Failed { error },
-        };
-        report(status);
+        report(outcome(&dir, result));
     });
+}
+
+/// What to show after a check. One that fails (offline, say) doesn't hide an
+/// update that is already downloaded and waiting for a restart.
+fn outcome(dir: &Path, result: Result<Status, String>) -> Status {
+    result.unwrap_or_else(|error| match pending(dir) {
+        Some(update) => Status::Ready {
+            version: update.version,
+        },
+        None => Status::Failed { error },
+    })
 }
 
 fn report(status: Status) {
@@ -704,6 +711,31 @@ mod tests {
             long,
             "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
         );
+    }
+
+    #[test]
+    fn a_failed_check_keeps_a_downloaded_update() {
+        let dir = std::env::temp_dir().join(format!("circle-updates-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let offline = || outcome(&dir, Err("offline".to_owned()));
+        let nothing_downloaded = offline();
+
+        let file = dir.join("update.dmg");
+        fs::write(&file, b"abc").unwrap();
+        let pending = serde_json::json!({
+            "version": "9999.0.0",
+            "file": file,
+            "sha256": sha256_of(&file).unwrap(),
+        });
+        fs::write(dir.join("pending.json"), pending.to_string()).unwrap();
+        let downloaded = offline();
+        fs::write(&file, b"changed").unwrap();
+        let tampered = offline();
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert!(matches!(nothing_downloaded, Status::Failed { .. }));
+        assert!(matches!(downloaded, Status::Ready { version } if version == "9999.0.0"));
+        assert!(matches!(tampered, Status::Failed { .. }));
     }
 
     #[test]

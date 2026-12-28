@@ -7,6 +7,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Fixed
+
+- The "Restart to finish updating" card disappeared if a later check for
+  updates failed, for example while offline.
+
 ## [0.3.1] - 2026-12-26
 
 ### Fixed
