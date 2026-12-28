@@ -9,11 +9,17 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Added
 
+- The extensions button is always next to the address bar, and its menu does
+  everything: open, pin, turn on or off, options, remove, get more, or load an
+  unpacked one. Right-click a pinned extension for its own menu.
 - *Check for Updates…* and *Extensions…* in the Circle menu, and both as
   commands in Spotlight, so they are easier to find than in Settings.
 
 ### Fixed
 
+- *Load unpacked* crashed Circle.
+- Importing passwords from another password manager's file did nothing.
+- Most sites showed a letter instead of their icon.
 - The "Restart to finish updating" card disappeared if a later check for
   updates failed, for example while offline.
 

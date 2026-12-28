@@ -518,12 +518,14 @@
   const PUZZLE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 2.5h3v2a1.25 1.25 0 0 0 2.5 0h1.5v3.5h-1.5a1.25 1.25 0 0 0 0 2.5h1.5v3h-3.5v-1.5a1.25 1.25 0 0 0-2.5 0v1.5H2.5v-3.5h1.5a1.25 1.25 0 0 0 0-2.5H2.5V4.5h4z"/></svg>';
   const MAX_PINNED = 3;
   const extIcon = (e) => `<img src="circle://ui/ext-icon/${circle.esc(e.id)}" alt="">`;
+  const isOn = (e) => e.enabled && e.running;
   function drawExtensions() {
-    const list = state.extensions || [];
-    const pinned = list.filter((e) => e.pinned).slice(0, MAX_PINNED);
+    // Null in fap mode, where extensions don't run.
+    const list = state.extensions;
+    const pinned = (list || []).filter((e) => e.pinned && isOn(e)).slice(0, MAX_PINNED);
     circle.html(
       $("exts"),
-      list.length
+      list
         ? pinned
             .map((e) => `<button data-ext="${circle.esc(e.id)}" class="${e.open ? "open" : ""}" title="${circle.esc(e.title)}" aria-label="${circle.esc(e.title)}">${extIcon(e)}</button>`)
             .join("") + `<button data-ext-menu title="Extensions" aria-label="Extensions">${PUZZLE}</button>`
@@ -534,28 +536,68 @@
     const r = anchor.getBoundingClientRect();
     circle.send({ cmd: "ext_open", id, x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), peek: isPeek });
   };
-  function showExtensionMenu(button) {
+  // The puzzle menu: every extension, or (with `id`) what can be done with one.
+  function showExtensionMenu(button, id = null, confirmRemove = false) {
     const list = state.extensions || [];
+    const one = list.find((e) => e.id === id);
+    const item = (action, text) => `<button data-ext-do="${action}">${text}</button>`;
+    const status = (e) => (e.enabled && !e.running ? "Not running" : e.restart ? (e.enabled ? "Restart to update" : "Off after restart") : e.enabled ? "" : "Off");
     menu.className = "exts";
-    menu.innerHTML =
-      '<div class="label">Extensions</div>' +
-      list
-        .map((e) => `<button class="ext" data-ext-row="${circle.esc(e.id)}">${extIcon(e)}<span class="name">${circle.esc(e.name)}</span>
-          <span class="pin" data-ext-pin="${circle.esc(e.id)}" data-pinned="${e.pinned}" title="${e.pinned ? "Unpin" : "Pin"}">${e.pinned ? "Unpin" : "Pin"}</span></button>`)
-        .join("") +
-      '<hr><button data-ext-manage>Manage extensions</button>';
+    if (one) {
+      const note = [one.version, status(one)].filter(Boolean).map(circle.esc).join(" · ");
+      menu.innerHTML =
+        `<div class="label">${circle.esc(one.name)}${note ? ` · ${note}` : ""}</div>` +
+        (isOn(one) && one.popup ? item("open", "Open") : "") +
+        (one.options && isOn(one) ? item("options", "Options…") : "") +
+        (one.enabled ? item("pin", one.pinned ? "Unpin from Sidebar" : "Pin to Sidebar") : "") +
+        item("enable", one.enabled ? "Turn Off" : "Turn On") +
+        (one.restart ? item("restart", "Restart Circle to Finish") : "") +
+        "<hr>" +
+        item("remove", confirmRemove ? "Click Again to Remove" : "Remove…") +
+        "<hr>" +
+        item("back", "All Extensions");
+    } else {
+      menu.innerHTML =
+        `<div class="label">${list.length ? "Extensions" : "No extensions yet"}</div>` +
+        list
+          .map((e) => `<button class="ext-row${isOn(e) ? "" : " off"}" data-ext-row="${circle.esc(e.id)}">${extIcon(e)}<span class="name">${circle.esc(e.name)}</span>
+          <span class="state">${status(e)}</span><span class="more" data-ext-more title="Manage ${circle.esc(e.name)}">•••</span></button>`)
+          .join("") +
+        "<hr>" +
+        (list.some((e) => e.restart) ? item("restart", "Restart Circle to Finish") : "") +
+        item("store", "Get Extensions…") +
+        item("unpacked", "Load Unpacked…") +
+        item("settings", "Extension Settings…");
+    }
     menu.classList.add("open");
     const r = button.getBoundingClientRect();
     menu.style.left = `${Math.max(6, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 6))}px`;
     menu.style.top = `${r.bottom + 4}px`;
     menu.onclick = (e) => {
       e.stopPropagation();
-      const pin = e.target.closest("[data-ext-pin]");
-      const row = e.target.closest("[data-ext-row]");
+      const row = e.target.closest("[data-ext-row]")?.dataset.extRow;
+      if (row) {
+        const extension = list.find((x) => x.id === row);
+        if (e.target.closest("[data-ext-more]") || !isOn(extension)) return showExtensionMenu(button, row);
+        hideMenu();
+        return openExtension(row, button);
+      }
+      const action = e.target.closest("[data-ext-do]")?.dataset.extDo;
+      if (!action) return;
+      if (action === "back") return showExtensionMenu(button);
+      if (action === "remove" && !confirmRemove) return showExtensionMenu(button, id, true);
       hideMenu();
-      if (pin) return circle.send({ cmd: "ext_pin", id: pin.dataset.extPin, pinned: pin.dataset.pinned !== "true" });
-      if (row) return openExtension(row.dataset.extRow, button);
-      if (e.target.closest("[data-ext-manage]")) circle.send({ cmd: "ext_manage" });
+      switch (action) {
+        case "open": return openExtension(id, button);
+        case "options": return circle.send({ cmd: "ext_options", id });
+        case "pin": return circle.send({ cmd: "ext_pin", id, pinned: !one.pinned });
+        case "enable": return circle.send({ cmd: "ext_enable", id, on: !one.enabled });
+        case "remove": return circle.send({ cmd: "ext_remove", id });
+        case "restart": return circle.action("restart");
+        case "store": return circle.send({ cmd: "ext_store" });
+        case "unpacked": return circle.send({ cmd: "ext_load_unpacked" });
+        case "settings": return circle.send({ cmd: "ext_manage" });
+      }
     };
   }
   $("exts").addEventListener("click", (event) => {
@@ -569,6 +611,20 @@
     hideMenu();
     openExtension(button.dataset.ext, button);
   });
+  // An extension without an icon gets the puzzle piece.
+  for (const el of [$("exts"), $("menu")]) {
+    el.addEventListener("error", (event) => {
+      if (event.target.matches('img[src^="circle://ui/ext-icon/"]')) event.target.outerHTML = PUZZLE;
+    }, true);
+  }
+  $("exts").addEventListener("contextmenu", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    showExtensionMenu(button, button.dataset.ext);
+  });
+
   // ----- downloads: the tray card and the file dropping into its button -------
 
   const DOWN_ICON = '<path d="M8 2.5v7m0 0L5 6.5m3 3 3-3"/><path d="M2.5 10v1.5a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V10"/>';

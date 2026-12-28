@@ -108,12 +108,15 @@
       }
       #exts button:hover, #exts button.open { background: var(--hover); color: var(--fg); }
       #exts button.open { background: var(--active); }
-      #exts img, #menu .ext img { width: 16px; height: 16px; object-fit: contain; }
-      #exts svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linejoin: round; }
-      #menu .ext { display: flex; align-items: center; gap: 8px; }
-      #menu .ext .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #menu .ext .pin { opacity: 0.5; font-size: 11px; }
-      #menu .ext:hover .pin { opacity: 1; }
+      #exts img, #menu .ext-row img { width: 16px; height: 16px; object-fit: contain; }
+      #exts svg, #menu .ext-row svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linejoin: round; }
+      #menu .ext-row { display: flex; align-items: center; gap: 8px; }
+      #menu .ext-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #menu .ext-row.off img, #menu .ext-row.off .name { opacity: 0.55; }
+      #menu .ext-row .state { font-size: 11px; opacity: 0.6; }
+      #menu .ext-row .more { padding: 0 4px; border-radius: 4px; font-size: 10px; opacity: 0.5; }
+      #menu .ext-row:hover .more { opacity: 1; }
+      #menu .ext-row .more:hover { background: hsl(0 0% 100% / 0.25); }
       #menu.exts { min-width: 230px; }
       #url:hover { background: var(--active); }
       #url .text { flex: 1; }

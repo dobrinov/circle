@@ -76,9 +76,8 @@ wrap_run_file_dialog_callback! {
 
     impl RunFileDialogCallback {
         fn on_file_dialog_dismissed(&self, file_paths: Option<&mut CefStringList>) {
-            let first = file_paths.and_then(|paths| paths.clone().into_iter().next());
-            if let Some(path) = first {
-                dispatch(Cmd::PasswordFileChosen(PathBuf::from(path)));
+            if let Some(path) = chosen_file(file_paths) {
+                dispatch(Cmd::PasswordFileChosen(path));
             }
         }
     }

@@ -261,9 +261,7 @@ wrap_display_handler! {
             let Role::Tab(id) = self.role else {
                 return;
             };
-            // The list is borrowed from CEF; cloning copies the pointer only.
-            let first = icon_urls.and_then(|urls| urls.clone().into_iter().next());
-            if let Some(url) = first {
+            if let Some(url) = controller::first_of(icon_urls) {
                 controller::dispatch(Cmd::Favicon(id, url));
             }
         }

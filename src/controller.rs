@@ -802,6 +802,17 @@ thread_local! {
 }
 
 /// Queues a command and runs the queue if the controller is idle. UI thread only.
+/// The first string of a list CEF passed in. The list is taken, not cloned:
+/// a cloned `CefStringList` is always empty.
+pub fn first_of(list: Option<&mut CefStringList>) -> Option<String> {
+    std::mem::take(list?).into_iter().next()
+}
+
+/// The file picked in a file dialog, if any.
+fn chosen_file(paths: Option<&mut CefStringList>) -> Option<PathBuf> {
+    first_of(paths).map(PathBuf::from)
+}
+
 pub fn dispatch(cmd: Cmd) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
     QUEUE.with(|q| q.borrow_mut().push_back(cmd));

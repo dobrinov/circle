@@ -187,20 +187,31 @@ impl Controller {
 
     /// Extension buttons for the sidebar: those running, minus Circle's own.
     pub(super) fn extensions_json(&self) -> Value {
-        if self.session.space().private {
-            return json!([]);
+        // No extensions button at all in fap mode.
+        if self.session.space().private || !engine::available() {
+            return Value::Null;
         }
         let list: Vec<Value> = self
             .ext
             .items
             .iter()
-            .filter(|e| e.enabled && self.ext_loaded.contains_key(&e.id))
             .map(|e| {
                 let manifest = Manifest::read(&e.path).unwrap_or_default();
+                let name = if manifest.name.is_empty() {
+                    e.id.clone()
+                } else {
+                    manifest.name
+                };
+                let loaded = self.ext_loaded.get(&e.id);
                 json!({
                     "id": e.id,
-                    "name": manifest.name,
-                    "title": manifest.action_title.unwrap_or_else(|| manifest.name.clone()),
+                    "name": name,
+                    "title": manifest.action_title.unwrap_or_else(|| name.clone()),
+                    "version": manifest.version,
+                    "enabled": e.enabled,
+                    "running": loaded.is_some(),
+                    "options": manifest.options.is_some(),
+                    "restart": loaded.is_some_and(|p| !e.enabled || *p != e.path),
                     "pinned": e.pinned,
                     "popup": manifest.popup.is_some(),
                     "open": self.ext_popup.as_ref().is_some_and(|p| p.id == e.id),
@@ -826,7 +837,8 @@ impl Controller {
             FileDialogMode::OPEN_FOLDER,
             Some(&CefString::from("Choose an extension folder")),
             None,
-            None,
+            // Not `None`: Chromium reads the list without checking it's there.
+            Some(&mut CefStringList::new()),
             Some(&mut callback),
         );
     }
@@ -912,9 +924,8 @@ wrap_run_file_dialog_callback! {
 
     impl RunFileDialogCallback {
         fn on_file_dialog_dismissed(&self, file_paths: Option<&mut CefStringList>) {
-            let first = file_paths.and_then(|paths| paths.clone().into_iter().next());
-            if let Some(path) = first {
-                dispatch(Cmd::ExtUnpackedChosen(PathBuf::from(path)));
+            if let Some(path) = chosen_file(file_paths) {
+                dispatch(Cmd::ExtUnpackedChosen(path));
             }
         }
     }
