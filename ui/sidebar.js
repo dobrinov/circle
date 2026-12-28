@@ -9,6 +9,7 @@
   let state = null;
   let pending = null;
   let busy = false; // dragging or renaming: defer re-renders
+  let addressEdit = null; // the address being edited in place
   let lastToast = 0;
 
   const space = () => state.spaces[state.active_space];
@@ -252,7 +253,9 @@
       const parsed = new URL(url);
       if (/^https?:$/.test(parsed.protocol)) path = (parsed.pathname + parsed.search).replace(/\/$/, "");
     } catch {}
-    circle.html($("url"), url
+    // Moving to another tab ends an edit of this one's address.
+    if (addressEdit && addressEdit.tab !== state.active) addressEdit.end();
+    if (!addressEdit) circle.html($("url"), url
       ? `${secure ? `<button data-site-info title="Connection and certificate" aria-label="Connection and certificate">${LOCK_ICON}</button>` : ""}<span class="text ellipsis">${circle.esc(shown)}<span class="path">${circle.esc(path)}</span></span>${local ? DEV_BADGE : ""}`
       : '<span class="text ellipsis" style="color:var(--muted)">Search or enter address</span>');
 
@@ -480,11 +483,59 @@
   $("forward").onclick = () => circle.action("forward");
   $("reload").onclick = () => circle.action(state?.nav.loading ? "stop" : "reload");
   $("url").onclick = (event) => {
-    if (!event.target.closest("[data-site-info]")) return circle.action({ open_palette: "edit" });
+    if (addressEdit) return;
+    if (!event.target.closest("[data-site-info]")) return editAddress();
     event.stopPropagation();
     if (menu.classList.contains("open") && menu.classList.contains("site")) return hideMenu();
     circle.send({ cmd: "site_info", peek: isPeek });
   };
+
+  // Turns the address into a text field. Enter goes there (⌘ or Ctrl: in a new
+  // tab); Escape or leaving the field puts the address back.
+  function editAddress() {
+    const box = $("url");
+    const input = document.createElement("input");
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.placeholder = "Search or enter address";
+    input.setAttribute("aria-label", "Address");
+    input.value = state?.nav.url || "";
+    const edit = {
+      tab: state?.active,
+      end() {
+        if (addressEdit !== edit) return;
+        addressEdit = null;
+        box.classList.remove("editing");
+        input.onblur = null;
+        input.remove();
+        box.circleHtml = null;
+        if (isPeek) closePeekIn(350);
+      },
+    };
+    const finish = () => {
+      edit.end();
+      draw();
+    };
+    addressEdit = edit;
+    box.classList.add("editing");
+    box.replaceChildren(input);
+    input.focus();
+    input.select();
+    input.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.isComposing) return;
+      if (e.key === "Escape") {
+        finish();
+        circle.send({ cmd: "focus_page" });
+      } else if (e.key === "Enter") {
+        const text = input.value.trim();
+        finish();
+        circle.send(text ? { cmd: "navigate", input: text, new_tab: e.metaKey || e.ctrlKey } : { cmd: "focus_page" });
+      }
+    };
+    input.oncontextmenu = (e) => e.stopPropagation();
+    input.onblur = finish;
+  }
 
   // The card under the padlock: the page's connection and certificate.
   circle.siteInfo = (info) => {
@@ -1343,7 +1394,7 @@
     clearTimeout(peekTimer);
     peekTimer = setTimeout(() => {
       const busyUi =
-        edgeStart !== null || menu.classList.contains("open") || picker.classList.contains("open") || document.querySelector("input.rename");
+        edgeStart !== null || menu.classList.contains("open") || picker.classList.contains("open") || addressEdit || document.querySelector("input.rename");
       if (!peekHovered && !busyUi) circle.send({ cmd: "peek", open: false });
     }, ms);
   }

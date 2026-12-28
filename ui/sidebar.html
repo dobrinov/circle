@@ -118,7 +118,11 @@
       #menu .ext-row:hover .more { opacity: 1; }
       #menu .ext-row .more:hover { background: hsl(0 0% 100% / 0.25); }
       #menu.exts { min-width: 230px; }
-      #url:hover { background: var(--active); }
+      #url:hover, #url.editing { background: var(--active); }
+      #url.editing { box-shadow: inset 0 0 0 1.5px var(--accent); }
+      #url input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 0; background: none; color: inherit; font: inherit; }
+      /* Long addresses get the whole row. */
+      #url.editing ~ #exts { display: none; }
       #url .text { flex: 1; }
       #url button { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -5px; border-radius: 5px; flex: none; }
       #url button:hover { background: var(--hover); }
@@ -877,7 +881,7 @@
     </div>
 
     <div id="address">
-      <div id="url" class="no-drag" title="Edit address (⌘L)"></div>
+      <div id="url" class="no-drag" title="Edit address"></div>
       <div id="exts" class="no-drag"></div>
     </div>
     <div id="private-note" class="no-drag" hidden>Nothing here is saved: no history, cookies or cache. End it to close everything.</div>

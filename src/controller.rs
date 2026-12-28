@@ -305,6 +305,8 @@ pub enum UiCmd {
     ExtCancel,
     ExtManage,
     ExtCardClose,
+    /// The address field was left with Escape: back to the page.
+    FocusPage,
     /// An extension's button next to the address bar: open its popup under
     /// `rect` (CSS px in the sidebar, or the peek sidebar).
     /// The padlock was clicked: describe the page's connection to the sidebar
@@ -2223,6 +2225,11 @@ impl Controller {
                         "zoom" => window.maximize(),
                         _ => {}
                     }
+                }
+            }
+            UiCmd::FocusPage => {
+                if let Some(live) = self.session.active_tab().and_then(|id| self.live.get(&id)) {
+                    live.view.request_focus();
                 }
             }
             UiCmd::Peek { open } => {

@@ -12,6 +12,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - AI agents can ask for a shorter list of a page's buttons and links: only
   what's on screen, only what matches a text, or up to a number.
 
+### Changed
+
+- Clicking the address in the sidebar edits it right there instead of opening
+  the command bar. `⌘L` still opens the command bar.
+
 ### Fixed
 
 - AI agents were told to turn agent control on again when Circle was only

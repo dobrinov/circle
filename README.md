@@ -75,7 +75,7 @@ Keyboard shortcuts use `⌘` on macOS and `Ctrl` elsewhere.
 | Shortcut | Action |
 | --- | --- |
 | `⌘K` | Spotlight: switch tabs, open a site, or search |
-| `⌘T` / `⌘L` | Command bar (new tab / edit address) |
+| `⌘T` / `⌘L` | Command bar (new tab / edit address; or click the address to edit it in place) |
 | `⌘W`, `⌘⇧T` | Close tab, reopen closed tab |
 | `⌘S` | Toggle sidebar |
 | `⌘D` | Pin / unpin tab |
