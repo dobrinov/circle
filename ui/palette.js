@@ -56,6 +56,8 @@
     [() => (state?.spaces?.some((s) => s.private) ? "Go to Fap Mode" : "Fap Mode (private browsing)"), () => circle.action("private_space")],
     [() => (state?.spaces?.some((s) => s.private) ? "End Fap Mode" : ""), () => circle.action("end_private")],
     ["Settings", () => circle.action("show_settings")],
+    ["Extensions", () => circle.action("show_extensions")],
+    ["Check for Updates", () => circle.action("show_updates")],
     ["What's New in Circle", () => circle.action("show_whats_new")],
     [() => (state?.bug_report ? "Finish Bug Report" : "Report a Bug"), () => (state?.bug_report ? circle.send({ cmd: "bug_report_stop" }) : circle.action("report_bug"))],
     ["History", () => circle.action("show_history")],

@@ -126,6 +126,10 @@ pub enum Action {
     ReportBug,
     ShowWhatsNew,
     CheckForUpdates,
+    /// Checks for updates and shows the result in Settings.
+    ShowUpdates,
+    /// Settings › Extensions.
+    ShowExtensions,
     /// Quits and installs the downloaded update, then relaunches.
     RestartToUpdate,
     /// Quits and starts again (for extensions turned off or updated).
@@ -2563,6 +2567,11 @@ impl Controller {
                 self.ui_dirty = true;
                 self.push_settings();
             }
+            Action::ShowUpdates => {
+                self.show_settings_section("updates");
+                self.handle_action(Action::CheckForUpdates);
+            }
+            Action::ShowExtensions => self.show_settings_section("extensions"),
             Action::RestartToUpdate | Action::Restart => {
                 crate::updater::relaunch_after_update();
                 self.handle_action(Action::Quit);

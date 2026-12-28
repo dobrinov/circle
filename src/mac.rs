@@ -1043,6 +1043,16 @@ define_class!(
             menu_action(Action::ShowSettings);
         }
 
+        #[unsafe(method(circleShowUpdates:))]
+        fn show_updates(&self, _sender: Option<&AnyObject>) {
+            menu_action(Action::ShowUpdates);
+        }
+
+        #[unsafe(method(circleShowExtensions:))]
+        fn show_extensions(&self, _sender: Option<&AnyObject>) {
+            menu_action(Action::ShowExtensions);
+        }
+
         #[unsafe(method(circleRecordVideo:))]
         fn record_video(&self, _sender: Option<&AnyObject>) {
             menu_action(Action::Record(Format::Video));
@@ -1200,8 +1210,22 @@ fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
                 "",
                 none,
             ),
+            item(
+                mtm,
+                "Check for Updates…",
+                Some(sel!(circleShowUpdates:)),
+                "",
+                none,
+            ),
             separator(),
             item(mtm, "Settings…", Some(sel!(circleShowSettings:)), ",", cmd),
+            item(
+                mtm,
+                "Extensions…",
+                Some(sel!(circleShowExtensions:)),
+                "",
+                none,
+            ),
             separator(),
             item(mtm, "Hide Circle", Some(sel!(hide:)), "h", cmd),
             item(

@@ -7,6 +7,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- *Check for Updates…* and *Extensions…* in the Circle menu, and both as
+  commands in Spotlight, so they are easier to find than in Settings.
+
 ### Fixed
 
 - The "Restart to finish updating" card disappeared if a later check for
