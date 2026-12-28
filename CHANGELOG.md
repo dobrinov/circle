@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-28
+
 ### Added
 
 - `circle://extensions`: a page to see and manage your extensions, with the
