@@ -7,6 +7,18 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- AI agents can ask for a shorter list of a page's buttons and links: only
+  what's on screen, only what matches a text, or up to a number.
+
+### Fixed
+
+- AI agents were told to turn agent control on again when Circle was only
+  closed, weren't told when a page had more buttons and links than listed, and
+  got no name for links around an image. A password filled in on a page no
+  longer shows up in that list.
+
 ## [0.3.2] - 2026-12-28
 
 ### Added

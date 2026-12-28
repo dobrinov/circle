@@ -42,7 +42,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("forward", "Go forward {tab?}"),
     ("reload", "Reload {tab?}"),
     ("read", "Read a page's text {tab?, max_chars?}"),
-    ("snapshot", "List interactive elements with refs {tab?}"),
+    (
+        "snapshot",
+        "List interactive elements with refs {tab?, max?, visible?, filter?}",
+    ),
     ("click", "Click an element {ref | selector, tab?}"),
     (
         "type",
@@ -120,7 +123,12 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
         }
         "snapshot" => {
             let tab = tab_arg(args)?;
-            evaluate(tab, SNAPSHOT_JS)
+            let options = json!({
+                "max": args.get("max").and_then(Value::as_u64).unwrap_or(400),
+                "visible": args.get("visible").and_then(Value::as_bool).unwrap_or(false),
+                "filter": args.get("filter").and_then(Value::as_str).unwrap_or_default(),
+            });
+            evaluate(tab, &format!("({SNAPSHOT_JS})({options})"))
         }
         "click" => {
             let tab = foreground_tab(args)?;
@@ -385,30 +393,50 @@ const READ_JS: &str = r#"(max) => {
   return { url: location.href, title: document.title, text: text.slice(0, max), truncated: text.length > max };
 }"#;
 
-const SNAPSHOT_JS: &str = r#"(() => {
+const SNAPSHOT_JS: &str = r#"({ max, visible, filter }) => {
   document.querySelectorAll("[data-circle-ref]").forEach((e) => e.removeAttribute("data-circle-ref"));
   const selector = 'a[href],button,input:not([type=hidden]),textarea,select,summary,[contenteditable=""],[contenteditable=true],[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[onclick],[tabindex]:not([tabindex="-1"])';
+  const textOf = (e) => (e?.innerText || e?.textContent || "").trim();
+  // A link around an image or icon is named by what's inside it.
+  const inside = (el) => {
+    for (const child of el.querySelectorAll("img[alt],[aria-label],[title],svg title")) {
+      const name = child.getAttribute("alt") || child.getAttribute("aria-label") || child.getAttribute("title") || (child.matches("svg title") ? child.textContent : "");
+      if (name.trim()) return name;
+    }
+    return "";
+  };
+  const labelOf = (el) => {
+    const by = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => id && textOf(document.getElementById(id))).filter(Boolean).join(" ");
+    // A password never goes into the label.
+    const value = el.type === "password" ? "" : el.value;
+    return String(by || el.getAttribute("aria-label") || el.innerText?.trim() || value || el.placeholder || el.title || el.getAttribute("alt") || textOf(el.labels?.[0]) || inside(el))
+      .trim().replace(/\s+/g, " ").slice(0, 100);
+  };
+  const wanted = (filter || "").toLowerCase();
   const out = [];
-  let n = 0;
+  let total = 0;
   for (const el of document.querySelectorAll(selector)) {
     const r = el.getBoundingClientRect();
     const style = getComputedStyle(el);
     if (r.width < 1 || r.height < 1 || style.visibility === "hidden" || style.display === "none" || el.disabled) continue;
-    const ref = "e" + ++n;
+    const offscreen = r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth;
+    if (visible && offscreen) continue;
+    const label = labelOf(el);
+    if (wanted && !label.toLowerCase().includes(wanted) && !(typeof el.href === "string" && el.href.toLowerCase().includes(wanted))) continue;
+    total++;
+    if (out.length >= max) continue;
+    const ref = "e" + (out.length + 1);
     el.setAttribute("data-circle-ref", ref);
-    const label = (el.getAttribute("aria-label") || el.innerText || el.value || el.placeholder || el.title || el.getAttribute("alt") || "")
-      .trim().replace(/\s+/g, " ").slice(0, 100);
     const item = { ref, tag: el.tagName.toLowerCase(), label };
     if (el.getAttribute("role")) item.role = el.getAttribute("role");
     if (el.type && el.tagName !== "BUTTON") item.type = el.type;
     if (el.href) item.href = el.href;
     if (el.checked) item.checked = true;
-    if (r.bottom < 0 || r.top > innerHeight) item.offscreen = true;
+    if (offscreen) item.offscreen = true;
     out.push(item);
-    if (n >= 400) break;
   }
-  return { url: location.href, title: document.title, elements: out };
-})()"#;
+  return { url: location.href, title: document.title, total, truncated: total > out.length, elements: out };
+}"#;
 
 const CENTER_JS: &str = r#"(selector) => {
   const el = document.querySelector(selector);

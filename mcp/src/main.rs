@@ -110,8 +110,13 @@ fn tools() -> Value {
         ),
         tool(
             "snapshot",
-            "List the page's interactive elements (links, buttons, inputs...) with refs to use in circle_click and circle_type. Refs change when the page changes.",
-            json!({ "tab": tab }),
+            "List the page's interactive elements (links, buttons, inputs...) with refs to use in circle_click and circle_type. Refs change when the page changes. `truncated` means more matched than were listed (`total`).",
+            json!({
+                "tab": tab,
+                "max": { "type": "integer", "description": "Most elements to list, default 400." },
+                "visible": { "type": "boolean", "description": "Only what is on screen now (default false)." },
+                "filter": { "type": "string", "description": "Only elements whose label or link contains this text." },
+            }),
             &[],
             true
         ),
@@ -184,8 +189,8 @@ fn profile_dir() -> PathBuf {
 fn connection() -> Result<(u16, String), String> {
     let path = profile_dir().join("agent.json");
     let text = std::fs::read_to_string(&path).map_err(|_| {
-        "Circle isn't reachable. Make sure Circle is running and agent control is on \
-         (Circle's command bar, ⌘T › \"Allow Agent Control\")."
+        "Circle isn't running, or agent control is off. Open Circle and try again; if that \
+         doesn't help, turn on agent control (⌘T › \"Allow Agent Control\")."
             .to_owned()
     })?;
     let info: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -201,7 +206,9 @@ fn connection() -> Result<(u16, String), String> {
 fn call_circle(command: &str, args: &Value) -> Result<Value, String> {
     let (port, token) = connection()?;
     let mut stream = TcpStream::connect(("127.0.0.1", port)).map_err(|_| {
-        "Circle isn't running (or was restarted; turn agent control on again).".to_owned()
+        // `agent.json` is there, so agent control was on; it's left behind
+        // when Circle crashes, and stays on when Circle opens again.
+        "Circle isn't running. Open it and try again.".to_owned()
     })?;
     stream.set_read_timeout(Some(Duration::from_secs(90))).ok();
     let body = args.to_string();
@@ -332,5 +339,21 @@ mod tests {
         unsafe { std::env::set_var("CIRCLE_PROFILE_DIR", "/nonexistent/circle-profile") };
         let result = call_tool("circle_tabs", &json!({}));
         assert_eq!(result["isError"], true);
+
+        // Left behind by a crash: nothing listens on the port any more.
+        let dir = std::env::temp_dir().join(format!("circle-mcp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let info = json!({ "port": port, "token": "t" }).to_string();
+        std::fs::write(dir.join("agent.json"), info).unwrap();
+        unsafe { std::env::set_var("CIRCLE_PROFILE_DIR", &dir) };
+        let result = call_tool("circle_tabs", &json!({}));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            result["content"][0]["text"],
+            "Circle isn't running. Open it and try again."
+        );
     }
 }
