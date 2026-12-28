@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-28
+
 ### Added
 
 - The extensions button is always next to the address bar, and its menu does
