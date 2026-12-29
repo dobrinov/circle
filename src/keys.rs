@@ -72,8 +72,10 @@ pub fn action_for(event: &KeyEvent) -> Option<Action> {
         (PRIMARY, c) if c == key('R') => Action::Reload,
         (0, VK_F5) => Action::Reload,
         (m, c) if m == PRIMARY | SHIFT && c == key('R') => Action::ReloadHard,
-        (PRIMARY, VK_OEM_4) => Action::Back,
-        (PRIMARY, VK_OEM_6) => Action::Forward,
+        (PRIMARY, VK_OEM_4) => Action::PrevTab,
+        (PRIMARY, VK_OEM_6) => Action::NextTab,
+        (m, VK_OEM_4) if m == PRIMARY | SHIFT => Action::Back,
+        (m, VK_OEM_6) if m == PRIMARY | SHIFT => Action::Forward,
         (CMD, VK_LEFT) if mac && !editable => Action::Back,
         (CMD, VK_RIGHT) if mac && !editable => Action::Forward,
         (ALT, VK_LEFT) if !mac && !editable => Action::Back,
@@ -134,6 +136,10 @@ mod tests {
             Some(Action::OpenPalette(PaletteMode::Spotlight))
         );
         assert_eq!(press(PRIMARY, key('3')), Some(Action::TabIndex(2)));
+        assert_eq!(press(PRIMARY, VK_OEM_4), Some(Action::PrevTab));
+        assert_eq!(press(PRIMARY, VK_OEM_6), Some(Action::NextTab));
+        assert_eq!(press(PRIMARY | SHIFT, VK_OEM_4), Some(Action::Back));
+        assert_eq!(press(PRIMARY | SHIFT, VK_OEM_6), Some(Action::Forward));
         assert_eq!(press(PRIMARY | SHIFT, key('D')), Some(Action::DuplicateTab));
         assert_eq!(press(PRIMARY, key('D')), Some(Action::TogglePin));
         assert_eq!(

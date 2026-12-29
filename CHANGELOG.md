@@ -12,8 +12,15 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - Extensions' background scripts and own pages can use Circle's tabs: open,
   find, change and close them, send them messages and hear about changes.
 
+### Changed
+
+- ⌘[ and ⌘] (Ctrl elsewhere) go to the previous and next tab. Back and Forward
+  moved to ⌘⇧[ and ⌘⇧].
+
 ### Fixed
 
+- macOS: ⌘1 to ⌘9 did nothing while no page had the keyboard. They, and the
+  other keys for switching tabs, are now in the Window menu too.
 - After an extension was updated, its old background script kept running until
   you reloaded the extension.
 

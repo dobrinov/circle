@@ -84,12 +84,12 @@ Keyboard shortcuts use `⌘` on macOS and `Ctrl` elsewhere.
 | `⌘W`, `⌘⇧T` | Close tab, reopen closed tab |
 | `⌘S` | Toggle sidebar |
 | `⌘D` | Pin / unpin tab |
-| `⌘1…9`, `Ctrl+Tab`, `⌘⌥↑/↓` | Switch tabs |
+| `⌘[` `⌘]`, `⌘1…9`, `Ctrl+Tab`, `⌘⌥↑/↓` | Switch tabs |
 | `⌘⇧=` | Toggle split view |
 | `⌘⇧\` | Collapse the other side of a split view, or bring it back |
 | `⌘F` | Find in page |
 | `⌘⇧C` | Copy URL |
-| `⌘[` `⌘]`, `⌘R` | Back, forward, reload |
+| `⌘⇧[` `⌘⇧]`, `⌘R` | Back, forward, reload |
 | `⌘⌥I` / `F12` | Developer tools |
 | `⌘⌥U` | View page source |
 

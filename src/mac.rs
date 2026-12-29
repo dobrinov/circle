@@ -1053,6 +1053,34 @@ define_class!(
             menu_action(Action::Reload);
         }
 
+        #[unsafe(method(circleBack:))]
+        fn back(&self, _sender: Option<&AnyObject>) {
+            menu_action(Action::Back);
+        }
+
+        #[unsafe(method(circleForward:))]
+        fn forward(&self, _sender: Option<&AnyObject>) {
+            menu_action(Action::Forward);
+        }
+
+        #[unsafe(method(circlePreviousTab:))]
+        fn previous_tab(&self, _sender: Option<&AnyObject>) {
+            menu_action(Action::PrevTab);
+        }
+
+        #[unsafe(method(circleNextTab:))]
+        fn next_tab(&self, _sender: Option<&AnyObject>) {
+            menu_action(Action::NextTab);
+        }
+
+        /// The item's tag says which tab.
+        #[unsafe(method(circleGoToTab:))]
+        fn go_to_tab(&self, sender: Option<&AnyObject>) {
+            if let Some(item) = sender.and_then(|s| s.downcast_ref::<NSMenuItem>()) {
+                menu_action(Action::TabIndex(item.tag() as usize));
+            }
+        }
+
         #[unsafe(method(circleZoomIn:))]
         fn zoom_in(&self, _sender: Option<&AnyObject>) {
             menu_action(Action::Zoom(1));
@@ -1472,6 +1500,9 @@ fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
                 cmd | NSEventModifierFlags::Shift,
             ),
             separator(),
+            // Not "[" and "]": macOS would run these without Shift as well.
+            item(mtm, "Back", Some(sel!(circleBack:)), "{", cmd_shift),
+            item(mtm, "Forward", Some(sel!(circleForward:)), "}", cmd_shift),
             item(mtm, "Reload Page", Some(sel!(circleReload:)), "r", cmd),
             separator(),
             item(mtm, "Actual Size", Some(sel!(circleActualSize:)), "0", cmd),
@@ -1495,12 +1526,33 @@ fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
             item(mtm, "Report a Bug…", Some(sel!(circleReportBug:)), "", none),
         ],
     );
+    let go_to_tab = (1..=9)
+        .map(|n: isize| {
+            let title = match n {
+                9 => "Last Tab".to_owned(),
+                _ => format!("Tab {n}"),
+            };
+            let item = item(mtm, &title, Some(sel!(circleGoToTab:)), &n.to_string(), cmd);
+            item.setTag(n - 1);
+            item
+        })
+        .collect();
     let window_menu = submenu(
         mtm,
         "Window",
         vec![
             item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m", cmd),
             item(mtm, "Zoom", Some(sel!(performZoom:)), "", none),
+            separator(),
+            item(
+                mtm,
+                "Previous Tab",
+                Some(sel!(circlePreviousTab:)),
+                "[",
+                cmd,
+            ),
+            item(mtm, "Next Tab", Some(sel!(circleNextTab:)), "]", cmd),
+            submenu(mtm, "Go to Tab", go_to_tab),
             separator(),
             item(
                 mtm,
