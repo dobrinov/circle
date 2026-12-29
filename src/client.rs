@@ -152,10 +152,10 @@ pub const DEVTOOLS_GRIP_JS: &str = r#"(side) => {
 
 thread_local! {
     /// Every live browser, used to drive an orderly shutdown.
-    static BROWSERS: RefCell<Vec<Browser>> = const { RefCell::new(Vec::new()) };
+    static BROWSERS: RefCell<Vec<(Role, Browser)>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn live_browsers() -> Vec<Browser> {
+pub fn live_browsers() -> Vec<(Role, Browser)> {
     BROWSERS.with(|b| b.borrow().clone())
 }
 
@@ -191,6 +191,10 @@ wrap_client! {
 
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(CircleDownloadHandler::new(self.role))
+        }
+
+        fn jsdialog_handler(&self) -> Option<JsdialogHandler> {
+            Some(CircleDialogHandler::new(self.role))
         }
 
         fn find_handler(&self) -> Option<FindHandler> {
@@ -342,6 +346,36 @@ wrap_display_handler! {
     }
 }
 
+wrap_jsdialog_handler! {
+    struct CircleDialogHandler {
+        role: Role,
+    }
+
+    impl JsdialogHandler {
+        /// A page wants to ask whether to leave it. Chromium shows the
+        /// question, over the tab it is about.
+        fn on_before_unload_dialog(
+            &self,
+            browser: Option<&mut Browser>,
+            _message_text: Option<&CefString>,
+            _is_reload: c_int,
+            callback: Option<&mut JsdialogCallback>,
+        ) -> c_int {
+            // It is closing whatever the answer, so there's nothing to ask.
+            if let (Some(browser), Some(callback)) = (browser, callback)
+                && controller::is_page_closing(browser.identifier())
+            {
+                callback.cont(1, None);
+                return 1;
+            }
+            if let Role::Tab(id) = self.role {
+                controller::dispatch(Cmd::PageAsks(id));
+            }
+            0
+        }
+    }
+}
+
 wrap_life_span_handler! {
     struct CircleLifeSpanHandler {
         role: Role,
@@ -409,7 +443,7 @@ wrap_life_span_handler! {
             ) {
                 scheme::allow_browser(browser.identifier());
             }
-            BROWSERS.with(|b| b.borrow_mut().push(browser.clone()));
+            BROWSERS.with(|b| b.borrow_mut().push((self.role, browser.clone())));
             if matches!(self.role, Role::Tab(_) | Role::Palette | Role::ExtPopup) {
                 controller::dispatch(Cmd::BrowserCreated(self.role, browser));
             }
@@ -421,10 +455,13 @@ wrap_life_span_handler! {
         /// itself. Popups own their window, and during shutdown the main
         /// window is closing anyway.
         fn do_close(&self, browser: Option<&mut Browser>) -> c_int {
-            if let (Role::Tab(_) | Role::Guard(_) | Role::ExtPopup, Some(browser)) = (self.role, browser) {
+            let id = browser.map(|b| b.identifier());
+            let quitting = id.is_some_and(controller::page_agreed);
+            if let (Role::Tab(_) | Role::Guard(_) | Role::ExtPopup, Some(id), false) =
+                (self.role, id, quitting)
+            {
                 // Later, as releasing the view destroys the browser that is
                 // calling this.
-                let id = browser.identifier();
                 crate::remote::run_on_ui(move || controller::dispatch(Cmd::PageUnloaded(id)));
             }
             match self.role {
@@ -443,7 +480,8 @@ wrap_life_span_handler! {
             if self.role == Role::ExtPopup {
                 controller::dispatch(Cmd::ExtPopupClosed(id));
             }
-            BROWSERS.with(|b| b.borrow_mut().retain(|b| b.identifier() != id));
+            BROWSERS.with(|b| b.borrow_mut().retain(|(_, b)| b.identifier() != id));
+            controller::page_agreed(id);
             controller::on_browser_closed();
         }
     }

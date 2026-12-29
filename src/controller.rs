@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     os::raw::c_int,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -52,6 +52,8 @@ const WINDOW_RADIUS: c_int = 12;
 const TICK_MS: i64 = 10 * 60 * 1000;
 const SAVE_DELAY_MS: i64 = 1500;
 pub const GAP: c_int = 8;
+/// In `Controller::asked`: the page agreed, and its unload handlers have run.
+const UNLOADED: TabId = TabId::MAX;
 #[cfg(target_os = "macos")]
 const PAGE_RADIUS: f64 = 8.0;
 const SIDEBAR_ANIMATION_MS: f64 = 260.0;
@@ -760,6 +762,8 @@ pub enum Cmd {
     /// A page being closed has run its unload handlers (or had none), so its
     /// view can go. Has the browser's id.
     PageUnloaded(c_int),
+    /// A page is about to ask whether to leave it.
+    PageAsks(TabId),
     /// A page's password helper has news to collect.
     PasswordsPing(TabId),
     /// What a page's password helper collected, from its world `context`.
@@ -819,6 +823,10 @@ thread_local! {
     static CONTROLLER: RefCell<Option<Controller>> = const { RefCell::new(None) };
     static QUEUE: RefCell<VecDeque<Cmd>> = const { RefCell::new(VecDeque::new()) };
     static CLOSING: Cell<bool> = const { Cell::new(false) };
+    /// All of them did, so the window can go.
+    static AGREED: Cell<bool> = const { Cell::new(false) };
+    /// Pages that were asked whether Circle may quit and haven't agreed yet.
+    static LEAVING: RefCell<HashSet<c_int>> = RefCell::new(HashSet::new());
     static WINDOW_GONE: Cell<bool> = const { Cell::new(false) };
     /// Inside `can_close`, which closing a browser can re-enter.
     static IN_CAN_CLOSE: Cell<bool> = const { Cell::new(false) };
@@ -977,6 +985,15 @@ pub fn is_window_closing() -> bool {
     CLOSING.get()
 }
 
+/// Whether the browser's page is on its way out, whatever it says.
+pub fn is_page_closing(browser: c_int) -> bool {
+    CLOSING.get()
+        || CONTROLLER.with(|cell| {
+            cell.try_borrow()
+                .is_ok_and(|c| c.as_ref().is_some_and(|c| c.closing.contains_key(&browser)))
+        })
+}
+
 /// Asks every browser to close; the window may close once all of them have.
 pub fn can_close() -> c_int {
     // Closing a browser can ask the window to close again from inside
@@ -984,6 +1001,11 @@ pub fn can_close() -> c_int {
     // CEF. Say "not yet" and try again once this call is done.
     if IN_CAN_CLOSE.replace(true) {
         CLOSE_AGAIN.set(true);
+        return 0;
+    }
+    if !CLOSING.get() && !AGREED.replace(false) && ask_pages() {
+        IN_CAN_CLOSE.set(false);
+        CLOSE_AGAIN.set(false);
         return 0;
     }
     if !CLOSING.replace(true) {
@@ -996,7 +1018,7 @@ pub fn can_close() -> c_int {
         });
     }
     let mut ready = true;
-    for browser in client::live_browsers() {
+    for (_, browser) in client::live_browsers() {
         if let Some(host) = browser.host()
             && host.try_close_browser() == 0
         {
@@ -1010,9 +1032,46 @@ pub fn can_close() -> c_int {
     ready as c_int
 }
 
+/// Asks every page whether it may be left, before any of them is closed for
+/// good: one of them may be kept, and then Circle stays open. Returns whether
+/// there is anything to wait for; `page_agreed` goes on from there.
+fn ask_pages() -> bool {
+    let pages: Vec<_> = client::live_browsers()
+        .into_iter()
+        // Only on macOS do we hear that a page was kept. Elsewhere, a popup
+        // closed later would then quit Circle.
+        .filter(|(role, _)| {
+            matches!(role, Role::Tab(_)) || (cfg!(target_os = "macos") && *role == Role::Popup)
+        })
+        .filter_map(|(_, browser)| Some((browser.identifier(), browser.host()?)))
+        .filter(|(_, host)| host.is_ready_to_be_closed() == 0)
+        .collect();
+    LEAVING.with(|l| *l.borrow_mut() = pages.iter().map(|(id, _)| *id).collect());
+    for (_, host) in &pages {
+        host.close_browser(0);
+    }
+    !pages.is_empty()
+}
+
+/// A page may be left. Once the last of them says so, Circle quits. Returns
+/// whether it was asked because of that, and not to close only its tab.
+pub fn page_agreed(browser: c_int) -> bool {
+    let (asked, last) = LEAVING.with(|l| {
+        let mut leaving = l.borrow_mut();
+        (leaving.remove(&browser), leaving.is_empty())
+    });
+    if asked && last {
+        crate::remote::run_on_ui(|| {
+            AGREED.set(true);
+            dispatch(Cmd::Action(Action::Quit));
+        });
+    }
+    asked
+}
+
 /// The window stays open after all: a page asked, and was kept.
 pub fn cancel_close() {
-    CLOSING.set(false);
+    LEAVING.with(|l| l.borrow_mut().clear());
 }
 
 pub fn on_window_destroyed() {
@@ -1158,6 +1217,9 @@ pub struct Controller {
     /// Views of closed tabs and extension popups whose pages are still
     /// unloading, by browser id.
     closing: HashMap<c_int, BrowserView>,
+    /// Browsers of tabs to close once their pages agree, by browser ID. One
+    /// whose page would rather stay is left here, until it is asked again.
+    asked: HashMap<c_int, TabId>,
     mru: Vec<TabId>,
     split: Option<(TabId, TabId)>,
     /// Split view stacks the pages vertically instead of side by side.
@@ -1403,6 +1465,7 @@ impl Controller {
             overlay: None,
             live: HashMap::new(),
             closing: HashMap::new(),
+            asked: HashMap::new(),
             mru: Vec::new(),
             split: None,
             split_stacked: false,
@@ -1859,7 +1922,12 @@ impl Controller {
             }
             Cmd::UsageTick => self.usage_tick(),
             Cmd::UsagePlaying(tab) => self.usage_playing = tab,
-            Cmd::PageUnloaded(browser) => self.release_closed(browser),
+            Cmd::PageUnloaded(browser) => self.page_unloaded(browser),
+            Cmd::PageAsks(id) => {
+                if !self.shown_tabs().contains(&id) {
+                    self.activate(id);
+                }
+            }
             Cmd::PasswordsPing(tab) => self.collect_password_news(tab),
             Cmd::PasswordsNews(tab, context, events) => self.password_news(tab, context, events),
             Cmd::PasswordConfirmed { id, copy, ok } => self.password_confirmed(id, copy, ok),
@@ -1977,7 +2045,7 @@ impl Controller {
                 self.close_palette();
                 self.activate(id);
             }
-            UiCmd::Close { id } => self.close_tab(id),
+            UiCmd::Close { id } => self.ask_to_close(id),
             UiCmd::Reset { id } => {
                 if let Some(home) = self.session.tab(id).and_then(|t| t.home_url.clone()) {
                     self.navigate(id, &home);
@@ -2187,7 +2255,7 @@ impl Controller {
             }
             UiCmd::GuardReady { tab } => self.guard_ready(tab),
             UiCmd::GuardBreak { tab } => self.guard_break(tab),
-            UiCmd::GuardClose { tab } => self.close_tab(tab),
+            UiCmd::GuardClose { tab } => self.ask_to_close(tab),
             UiCmd::DeleteHistory { url, at } => {
                 crate::history::delete(&url, at);
                 self.changed();
@@ -2444,7 +2512,7 @@ impl Controller {
             Action::OpenPalette(mode) => self.open_palette(mode),
             Action::CloseTab => {
                 if let Some(id) = active {
-                    self.close_tab(id);
+                    self.ask_to_close(id);
                 }
             }
             Action::ReopenClosed => {
@@ -2720,7 +2788,7 @@ impl Controller {
                     .map(|t| t.id)
                     .collect();
                 for id in ids {
-                    self.close_tab(id);
+                    self.ask_to_close(id);
                 }
             }
             Action::CloseExtensionPopup => self.close_extension_popup(),
@@ -3066,12 +3134,25 @@ impl Controller {
         };
         host.set_audio_muted(1);
         self.closing.insert(id, view);
-        host.close_browser(1);
+        cancel_close();
+        // It was asked, and its unload handlers have run already.
+        if self.asked.remove(&id) == Some(UNLOADED) {
+            crate::remote::run_on_ui(move || dispatch(Cmd::PageUnloaded(id)));
+        } else {
+            host.close_browser(1);
+        }
     }
 
-    fn release_closed(&mut self, browser: c_int) {
+    fn page_unloaded(&mut self, browser: c_int) {
         if let Some(view) = self.closing.remove(&browser) {
             self.remove_page(&view);
+        } else if let Some(tab) = self.asked.get(&browser).copied()
+            && tab != UNLOADED
+            // When Circle quits, its tabs are kept for the next start.
+            && !is_window_closing()
+        {
+            self.asked.insert(browser, UNLOADED);
+            self.close_tab(tab);
         }
     }
 
@@ -3478,6 +3559,22 @@ impl Controller {
             live.view.request_focus();
         }
         self.changed();
+    }
+
+    /// Closes a tab, unless its page asks and is kept: one with a message that
+    /// hasn't been sent, say.
+    fn ask_to_close(&mut self, id: TabId) {
+        // Of two pinned tabs that close together, only this one is asked.
+        // Chromium doesn't wait long for a page that doesn't answer.
+        let browser = self.live.get(&id).and_then(|live| live.view.browser());
+        match browser.and_then(|b| Some((b.identifier(), b.host()?))) {
+            Some((browser, host)) => {
+                cancel_close();
+                self.asked.insert(browser, id);
+                host.close_browser(0);
+            }
+            None => self.close_tab(id),
+        }
     }
 
     fn close_tab(&mut self, id: TabId) {

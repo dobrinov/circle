@@ -11,6 +11,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 - macOS: Circle crashed if you chose Cancel when a page asked whether to leave
   or reload it, such as one with text you hadn't sent yet.
+- Closing a tab whose page asks whether to leave now waits for your answer. The
+  tab used to close even if you chose Cancel.
 
 ## [0.4.0] - 2026-12-29
 
