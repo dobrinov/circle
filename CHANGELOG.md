@@ -24,6 +24,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
   sidebar, for full screen, and again to go back to the size before. The thin
   outer edge ignored double-clicks, and the rest only zoomed the window.
 
+### Fixed
+
+- Removing an extension: the button that asks again no longer pushes the
+  on/off switch out of its card.
+
 ## [0.3.5] - 2026-12-29
 
 ### Fixed

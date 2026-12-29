@@ -15,7 +15,9 @@
   const toggle = (e) =>
     `<button class="switch" role="switch" data-do="enable" aria-checked="${e.enabled}" aria-label="Turn ${esc(e.name)} on or off"></button>`;
   const remove = (e) =>
-    `<button class="button danger${removing === e.id ? " sure" : ""}" data-do="remove">${removing === e.id ? "Click again to remove" : "Remove"}</button>`;
+    removing === e.id
+      ? `<button class="button danger sure" data-do="remove" title="Click again to remove" aria-label="Click again to remove ${esc(e.name)}">Remove?</button>`
+      : `<button class="button danger" data-do="remove">Remove</button>`;
   const reload = (e) =>
     e.enabled ? `<button class="button icon-btn" data-do="reload" title="Reload" aria-label="Reload ${esc(e.name)}">${RELOAD}</button>` : "";
   const status = (e) =>
