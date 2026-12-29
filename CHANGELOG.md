@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-29
+
 ### Added
 
 - Extensions' background scripts and own pages can use Circle's tabs: open,
