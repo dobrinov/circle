@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-29
+
 ### Fixed
 
 - macOS: with the sidebar collapsed, it folded away while you were still
