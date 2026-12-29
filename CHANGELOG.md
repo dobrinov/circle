@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### Added
 
 - Stats & Focus (`circle://stats`, or from the View menu, Spotlight and
