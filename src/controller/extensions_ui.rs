@@ -52,6 +52,8 @@ pub enum LoadPurpose {
     Unpacked,
     /// Loaded already; its files may have changed.
     Reload,
+    /// Loaded just now, but Chromium still has its previous scripts.
+    Refresh,
 }
 
 pub(super) struct Popup {
@@ -115,9 +117,10 @@ impl Controller {
         path: PathBuf,
         expected: Option<String>,
         purpose: LoadPurpose,
+        scripts: u64,
         result: Result<String, String>,
     ) {
-        if matches!(purpose, LoadPurpose::Startup) {
+        if matches!(purpose, LoadPurpose::Startup | LoadPurpose::Refresh) {
             self.ext_waiting = self.ext_waiting.saturating_sub(1);
         }
         match result {
@@ -126,7 +129,7 @@ impl Controller {
                     eprintln!("circle: extension {expected} loaded as {id}");
                 }
                 self.ext_failures.remove(&id);
-                self.ext_loaded.insert(id.clone(), path.clone());
+                let first = self.ext_loaded.insert(id.clone(), path.clone()).is_none();
                 if matches!(purpose, LoadPurpose::Unpacked) {
                     let manifest = Manifest::read(&path).unwrap_or_default();
                     self.ext.put(Extension {
@@ -137,6 +140,7 @@ impl Controller {
                         enabled: true,
                         pinned: false,
                         installed: now(),
+                        scripts: Some(scripts),
                     });
                     if let Some(e) = self.ext.get_mut(&id) {
                         e.enabled = true;
@@ -165,6 +169,18 @@ impl Controller {
                         }
                     }
                     self.toast(format!("Reloaded “{}”", manifest.name));
+                }
+                // Chromium keeps an extension's background script between runs
+                // and starts that one, whatever is in the files by now. Loading
+                // it once more makes it take the new one.
+                if let Some(e) = self.ext.get_mut(&id).filter(|e| e.scripts != Some(scripts)) {
+                    if first {
+                        self.ext_waiting += 1;
+                        load(path, Some(id), LoadPurpose::Refresh);
+                    } else {
+                        e.scripts = Some(scripts);
+                        self.save_extensions();
+                    }
                 }
             }
             Err(err) => {
@@ -548,6 +564,7 @@ impl Controller {
                     enabled: true,
                     pinned: false,
                     installed: existing.as_ref().map_or_else(now, |e| e.installed),
+                    scripts: Some(extensions::fingerprint(&path)),
                 });
                 if let Some(e) = self.ext.get_mut(&id) {
                     e.enabled = true;
@@ -965,6 +982,7 @@ fn allow_unpacked() {
 fn load(path: PathBuf, expected: Option<String>, purpose: LoadPurpose) {
     allow_unpacked();
     engine::watch_workers();
+    let scripts = extensions::fingerprint(&path);
     let params = json!({ "path": path.to_string_lossy() });
     engine::call("Extensions.loadUnpacked", params, move |result| {
         let result = result.and_then(|r| {
@@ -977,6 +995,7 @@ fn load(path: PathBuf, expected: Option<String>, purpose: LoadPurpose) {
             path,
             expected,
             purpose,
+            scripts,
             result,
         });
     });

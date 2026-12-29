@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs,
+    hash::{DefaultHasher, Hash, Hasher},
     io::Read,
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex},
@@ -64,6 +65,41 @@ pub struct Extension {
     #[serde(default)]
     pub pinned: bool,
     pub installed: u64,
+    /// The [`fingerprint`] of the scripts Chromium last took up. `None` in
+    /// lists from before 0.4.2.
+    #[serde(default)]
+    pub scripts: Option<u64>,
+}
+
+/// Changes when an extension's scripts or manifest do, or when it moves to
+/// another folder. Goes by times and sizes, without reading the scripts.
+pub fn fingerprint(dir: &Path) -> u64 {
+    fn add(dir: &Path, total: &mut u64) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let (path, name) = (entry.path(), entry.file_name());
+            let name = name.to_string_lossy();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                // A developer's folder can hold a lot that isn't the extension.
+                if !name.starts_with('.') && name != "node_modules" {
+                    add(&path, total);
+                }
+            } else if name.ends_with(".js") || name.ends_with(".mjs") || name == "manifest.json" {
+                let Ok(file) = fs::metadata(&path) else {
+                    continue;
+                };
+                let mut hasher = DefaultHasher::new();
+                (&path, file.len(), file.modified().ok()).hash(&mut hasher);
+                // Folders list their files in no particular order.
+                *total = total.wrapping_add(hasher.finish());
+            }
+        }
+    }
+    let mut total = 0;
+    add(dir, &mut total);
+    total
 }
 
 /// The installed extensions.
@@ -106,7 +142,8 @@ impl Registry {
         self.items.iter_mut().find(|e| e.id == id)
     }
 
-    /// Adds or replaces an extension, keeping its place and settings.
+    /// Adds or replaces an extension, keeping its place and settings, and which
+    /// scripts Chromium has of it.
     pub fn put(&mut self, extension: Extension) {
         match self.items.iter_mut().find(|e| e.id == extension.id) {
             Some(existing) => {
@@ -872,6 +909,33 @@ mod tests {
             store_id("https://chromewebstore.google.com/category/extensions"),
             None
         );
+    }
+
+    #[test]
+    fn notices_changed_scripts() {
+        let dir = std::env::temp_dir().join(format!("circle-ext-scripts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for sub in ["js", "node_modules", ".git"] {
+            fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        fs::write(dir.join("manifest.json"), "{}").unwrap();
+        fs::write(dir.join("js/sw.js"), "1").unwrap();
+        let before = fingerprint(&dir);
+        assert_eq!(fingerprint(&dir), before);
+        // Not the extension's scripts.
+        fs::write(dir.join("notes.txt"), "x").unwrap();
+        fs::write(dir.join("node_modules/a.js"), "x").unwrap();
+        fs::write(dir.join(".git/a.js"), "x").unwrap();
+        assert_eq!(fingerprint(&dir), before);
+        fs::write(dir.join("js/sw.js"), "22").unwrap();
+        let changed = fingerprint(&dir);
+        assert_ne!(changed, before);
+        // An update is in another folder.
+        let moved = dir.with_extension("moved");
+        let _ = fs::remove_dir_all(&moved);
+        fs::rename(&dir, &moved).unwrap();
+        assert_ne!(fingerprint(&moved), changed);
+        fs::remove_dir_all(&moved).unwrap();
     }
 
     #[test]

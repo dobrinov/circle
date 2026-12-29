@@ -784,6 +784,8 @@ pub enum Cmd {
         path: PathBuf,
         expected: Option<String>,
         purpose: extensions_ui::LoadPurpose,
+        /// The fingerprint of its scripts just before.
+        scripts: u64,
         result: Result<String, String>,
     },
     ExtUninstalled {
@@ -1897,8 +1899,9 @@ impl Controller {
                 path,
                 expected,
                 purpose,
+                scripts,
                 result,
-            } => self.extension_loaded(path, expected, purpose, result),
+            } => self.extension_loaded(path, expected, purpose, scripts, result),
             Cmd::ExtUninstalled { id, result } => self.extension_uninstalled(id, result),
             Cmd::ExtFetched { id, result } => self.extension_fetched(id, result),
             Cmd::ExtUpdated { id, path, version } => self.extension_updated(id, path, version),

@@ -7,6 +7,16 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- Extensions' background scripts and own pages can use Circle's tabs: open,
+  find, change and close them, send them messages and hear about changes.
+
+### Fixed
+
+- After an extension was updated, its old background script kept running until
+  you reloaded the extension.
+
 ## [0.4.1] - 2026-12-29
 
 ### Changed
