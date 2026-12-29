@@ -187,7 +187,7 @@ jobs:
             codesign --verify --deep --strict --verbose=2 "$mount/Circle.app"
             codesign --verify -R='anchor apple generic and certificate leaf[subject.OU] = "5ZX3P79WQZ"' "$mount/Circle.app"
             spctl --assess --type execute --verbose=2 "$mount/Circle.app"
-            hdiutil detach "$mount" >/dev/null
+            hdiutil detach -force "$mount" >/dev/null
             xcrun stapler validate "$dmg"
             spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
           done
@@ -201,7 +201,7 @@ jobs:
           mount="$(mktemp -d)"; profile="$(mktemp -d)"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" >/dev/null
           ditto "$mount/Circle.app" "$RUNNER_TEMP/Circle.app"
-          hdiutil detach "$mount" >/dev/null
+          hdiutil detach -force "$mount" >/dev/null
           page="$RUNNER_TEMP/smoke.html"
           echo "<title>ok</title><script>document.title='js-'+(6*7)+(MediaSource.isTypeSupported('video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\"')?'-h264':'')</script>" > "$page"
           CIRCLE_PROFILE_DIR="$profile" "$RUNNER_TEMP/Circle.app/Contents/MacOS/Circle" \

@@ -223,6 +223,19 @@ pub fn bundle(options: &Options) -> Result<PathBuf> {
     Ok(app)
 }
 
+/// Ejects a disk image. macOS may still be looking at a new volume (Spotlight,
+/// say), and then it is "busy" for a few seconds.
+fn detach(mount: &Path) -> Result<()> {
+    let detach = || run(Command::new("hdiutil").arg("detach").arg(mount));
+    for _ in 0..9 {
+        if detach().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+    detach()
+}
+
 /// Lays out the mounted DMG's window (layout.py, which needs the Python
 /// packages in packaging/macos/dmg/requirements.txt) and flags the volume
 /// as having a custom icon. Without those packages the DMG still works, as
@@ -305,7 +318,7 @@ pub fn package(options: &Options, app: &Path) -> Result<Vec<PathBuf>> {
         .arg(&mount)
         .arg(&writable))?;
     let styled = style_volume(&mount, &app_name, &dmg_dir);
-    run(Command::new("hdiutil").arg("detach").arg(&mount))?;
+    detach(&mount)?;
     styled?;
     run(Command::new("hdiutil")
         .args([
