@@ -7,6 +7,7 @@
 //! the handles named by `--remote-debugging-io-pipes`); each message is JSON
 //! ending in a NUL byte.
 
+use crate::extensions::{BRIDGE_ID, is_id};
 use crate::remote::run_on_ui;
 use serde_json::{Value, json};
 use std::{
@@ -27,6 +28,13 @@ struct Pipe {
 }
 
 static PIPE: OnceLock<Pipe> = OnceLock::new();
+/// The session to the background script of Circle's bridge extension, which
+/// also keeps it from going to sleep.
+static BRIDGE: Mutex<Option<String>> = Mutex::new(None);
+/// Gives an extension's background script its `chrome.tabs`.
+const EXT_SHIM: &str = include_str!("../ui/ext-shim.js");
+/// The function the bridge calls to reach Circle.
+const BRIDGE_CALL: &str = "circleCall";
 /// The switches that tell Chromium about the pipe, once it is set up.
 static SWITCHES: OnceLock<Vec<(String, Option<String>)>> = OnceLock::new();
 
@@ -65,15 +73,27 @@ pub fn call(
     params: Value,
     reply: impl FnOnce(Result<Value, String>) + Send + 'static,
 ) {
+    call_in(None, method, params, reply);
+}
+
+/// The same, to one session.
+fn call_in(
+    session: Option<&str>,
+    method: &str,
+    params: Value,
+    reply: impl FnOnce(Result<Value, String>) + Send + 'static,
+) {
     let Some(pipe) = PIPE.get() else {
         reply(Err("the engine pipe isn't available".into()));
         return;
     };
     let id = pipe.next.fetch_add(1, Ordering::Relaxed);
     pipe.pending.lock().unwrap().insert(id, Box::new(reply));
-    let mut message = json!({ "id": id, "method": method, "params": params })
-        .to_string()
-        .into_bytes();
+    let mut message = json!({ "id": id, "method": method, "params": params });
+    if let Some(session) = session {
+        message["sessionId"] = json!(session);
+    }
+    let mut message = message.to_string().into_bytes();
     message.push(0);
     let sent = pipe.writer.lock().unwrap().write_all(&message);
     if let Err(err) = sent
@@ -99,7 +119,8 @@ fn read_loop(reader: std::fs::File) {
             continue;
         };
         let Some(id) = message.get("id").and_then(Value::as_u64) else {
-            continue; // an event; none are subscribed to
+            event(&message);
+            continue;
         };
         let Some(reply) = PIPE
             .get()
@@ -117,6 +138,103 @@ fn read_loop(reader: std::fs::File) {
         };
         run_on_ui(move || reply(result));
     }
+}
+
+/// The code that gives an extension's page or background script Circle's
+/// `chrome.tabs`, if `url` is one.
+pub fn extension_shim(url: &str) -> Option<String> {
+    let id = url.strip_prefix("chrome-extension://")?.split('/').next()?;
+    // Chromium's own PDF viewer is an extension too.
+    let own = id == BRIDGE_ID || id == "mhjfbmdgcfjbbpaeojofohoefgiehjai";
+    (is_id(id) && !own).then(|| format!("{}({});", EXT_SHIM.trim_end(), json!(BRIDGE_ID)))
+}
+
+/// Has Chromium hold each background script (and website's service worker, as
+/// it can't tell them apart) before its first line, for `event` to see to.
+pub fn watch_workers() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let params = json!({
+            "autoAttach": true,
+            "waitForDebuggerOnStart": true,
+            "flatten": true,
+            "filter": [{ "type": "service_worker" }],
+        });
+        call("Target.setAutoAttach", params, |result| {
+            if let Err(err) = result {
+                eprintln!("circle: extensions can't open tabs: {err}");
+            }
+        });
+    });
+}
+
+/// Runs code in the bridge extension.
+pub fn tell_bridge(code: String) {
+    let session = BRIDGE.lock().unwrap().clone();
+    if let Some(session) = session {
+        let params = json!({ "expression": code });
+        call_in(Some(&session), "Runtime.evaluate", params, |_| {});
+    }
+}
+
+/// Runs on the pipe's thread, so that a busy UI thread doesn't hold up a
+/// script that is waiting to start.
+fn event(message: &Value) {
+    let params = &message["params"];
+    match message["method"].as_str() {
+        Some("Target.attachedToTarget") => {
+            if let Some(session) = params["sessionId"].as_str() {
+                worker_started(session, params["targetInfo"]["url"].as_str().unwrap_or(""));
+            }
+        }
+        Some("Target.detachedFromTarget") => {
+            let mut bridge = BRIDGE.lock().unwrap();
+            if bridge.is_some() && bridge.as_deref() == params["sessionId"].as_str() {
+                *bridge = None;
+            }
+        }
+        Some("Runtime.bindingCalled") if params["name"] == BRIDGE_CALL => {
+            let ours = message["sessionId"].as_str() == BRIDGE.lock().unwrap().as_deref();
+            if ours
+                && let Some(call) = params["payload"]
+                    .as_str()
+                    .and_then(|p| serde_json::from_str(p).ok())
+            {
+                run_on_ui(move || {
+                    crate::controller::dispatch(crate::controller::Cmd::ExtCall(call))
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+fn worker_started(session: &str, url: &str) {
+    let send = |method: &str, params: Value| call_in(Some(session), method, params, |_| {});
+    let bridge = url.starts_with(&format!("chrome-extension://{BRIDGE_ID}/"));
+    if bridge {
+        *BRIDGE.lock().unwrap() = Some(session.to_owned());
+        send("Runtime.enable", json!({}));
+        send("Runtime.addBinding", json!({ "name": BRIDGE_CALL }));
+    } else if let Some(shim) = extension_shim(url) {
+        send("Runtime.evaluate", json!({ "expression": shim }));
+    }
+    let done = session.to_owned();
+    call_in(
+        Some(session),
+        "Runtime.runIfWaitingForDebugger",
+        json!({}),
+        move |_| {
+            // A session would keep the script from ever going to sleep.
+            if !bridge {
+                call(
+                    "Target.detachFromTarget",
+                    json!({ "sessionId": done }),
+                    |_| {},
+                );
+            }
+        },
+    );
 }
 
 type Opened = (std::fs::File, std::fs::File, Vec<(String, Option<String>)>);

@@ -27,7 +27,12 @@ const BRIDGE_FILES: &[(&str, &str)] = &[
         include_str!("../resources/ext-bridge/manifest.json"),
     ),
     ("cs.js", include_str!("../resources/ext-bridge/cs.js")),
-    ("sw.js", include_str!("../resources/ext-bridge/sw.js")),
+    // Chromium goes on running the script it has under a name, also when the
+    // file has changed: to change this one, rename it.
+    (
+        "bridge.js",
+        include_str!("../resources/ext-bridge/bridge.js"),
+    ),
 ];
 /// The console message the bridge's content script sends with a page's
 /// Chrome tab id.
@@ -206,9 +211,19 @@ pub struct Manifest {
     pub options: Option<String>,
     /// What it can do, in words (like Chrome's install prompt).
     pub warnings: Vec<String>,
+    /// Whether it may see every tab's address, and the sites it may see
+    /// otherwise (match patterns).
+    pub tabs: bool,
+    pub hosts: Vec<String>,
 }
 
 impl Manifest {
+    /// Whether the extension may know the address and title of a tab.
+    pub fn sees(&self, url: &str) -> bool {
+        self.tabs
+            || url::Url::parse(url).is_ok_and(|url| self.hosts.iter().any(|h| covers(h, &url)))
+    }
+
     pub fn read(dir: &Path) -> Result<Self, String> {
         let text = fs::read_to_string(dir.join("manifest.json"))
             .map_err(|e| format!("no manifest.json: {e}"))?;
@@ -250,7 +265,57 @@ impl Manifest {
                 .map(str::to_owned)
                 .and_then(nonempty),
             warnings: warnings(json),
+            tabs: strings(json, "permissions").iter().any(|p| p == "tabs"),
+            hosts: hosts(json),
         }
+    }
+}
+
+/// The strings in a manifest's list.
+fn strings(json: &Value, key: &str) -> Vec<String> {
+    json[key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// The sites an extension has access to, as match patterns.
+fn hosts(json: &Value) -> Vec<String> {
+    let mut hosts = strings(json, "host_permissions");
+    // Manifest V2 listed hosts among the permissions.
+    hosts.extend(
+        strings(json, "permissions")
+            .into_iter()
+            .filter(|p| is_host_pattern(p)),
+    );
+    hosts
+}
+
+/// Whether a match pattern (`<all_urls>`, `*://*.example.com/*`) covers a
+/// site. Permissions ignore the pattern's path.
+fn covers(pattern: &str, url: &url::Url) -> bool {
+    let web = matches!(url.scheme(), "http" | "https");
+    if pattern == "<all_urls>" {
+        return web || url.scheme() == "file";
+    }
+    let Some((scheme, rest)) = pattern.split_once("://") else {
+        return false;
+    };
+    if !(scheme == url.scheme() || scheme == "*" && web) {
+        return false;
+    }
+    let wanted = rest.split('/').next().unwrap_or("");
+    let (wanted, port) = wanted.split_once(':').unwrap_or((wanted, "*"));
+    if port != "*" && url.port_or_known_default().map(|p| p.to_string()) != Some(port.to_owned()) {
+        return false;
+    }
+    let host = url.host_str().unwrap_or("");
+    match wanted.strip_prefix('*') {
+        Some("") => true,
+        Some(parent) => host == &parent[1..] || host.ends_with(parent),
+        None => host == wanted,
     }
 }
 
@@ -312,20 +377,8 @@ fn clean_path(path: &str) -> Option<String> {
 
 /// What an extension's permissions let it do, in the words Chrome uses.
 fn warnings(json: &Value) -> Vec<String> {
-    let list = |key: &str| -> Vec<String> {
-        json[key]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let permissions = list("permissions");
-    let mut hosts = list("host_permissions");
-    // Manifest V2 listed hosts among the permissions.
-    hosts.extend(permissions.iter().filter(|p| is_host_pattern(p)).cloned());
+    let permissions = strings(json, "permissions");
+    let mut hosts = hosts(json);
     for script in json["content_scripts"].as_array().into_iter().flatten() {
         for pattern in script["matches"].as_array().into_iter().flatten() {
             if let Some(p) = pattern.as_str() {
@@ -850,6 +903,25 @@ mod tests {
                     .take(c.len() - 1)
             })
             .collect()
+    }
+
+    #[test]
+    fn sees_only_the_tabs_it_may() {
+        let sees = |hosts: &[&str], url: &str| {
+            Manifest::parse(&json!({ "host_permissions": hosts }), |_| None).sees(url)
+        };
+        assert!(sees(&["<all_urls>"], "https://a.com/x"));
+        assert!(!sees(&["<all_urls>"], "circle://ui/settings.html"));
+        assert!(sees(&["*://*.a.com/*"], "http://a.com/"));
+        assert!(sees(&["*://*.a.com/*"], "https://b.a.com/x"));
+        assert!(!sees(&["*://*.a.com/*"], "https://ba.com/"));
+        assert!(!sees(&["*://a.com/*"], "https://b.a.com/"));
+        assert!(!sees(&["https://a.com/*"], "http://a.com/"));
+        assert!(sees(&["http://a.com:81/*"], "http://a.com:81/"));
+        assert!(!sees(&["http://a.com:81/*"], "http://a.com/"));
+        assert!(!sees(&[], "https://a.com/"));
+        let tabs = Manifest::parse(&json!({ "permissions": ["tabs"] }), |_| None);
+        assert!(tabs.sees("https://a.com/"));
     }
 
     #[test]

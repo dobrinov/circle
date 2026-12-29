@@ -72,11 +72,47 @@ wrap_app! {
             }
         }
 
+        fn render_process_handler(&self) -> Option<RenderProcessHandler> {
+            Some(CircleRenderProcessHandler::new())
+        }
+
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
             Some(CircleBrowserProcessHandler::new(
                 self.profile_dir.clone(),
                 self.initial_urls.clone(),
             ))
+        }
+    }
+}
+
+wrap_render_process_handler! {
+    struct CircleRenderProcessHandler;
+
+    impl RenderProcessHandler {
+        /// Extensions' own pages get the same `chrome.tabs` as their
+        /// background scripts.
+        fn on_context_created(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            context: Option<&mut V8Context>,
+        ) {
+            let (Some(frame), Some(context)) = (frame, context) else {
+                return;
+            };
+            let url = CefString::from(&frame.url()).to_string();
+            if let Some(shim) = crate::engine::extension_shim(&url) {
+                let code = CefString::from(shim.as_str());
+                // CEF wants somewhere to put both, or runs nothing.
+                let (mut value, mut exception) = (None, None);
+                context.eval(
+                    Some(&code),
+                    Some(&CefString::from("circle://ui/ext-shim.js")),
+                    1,
+                    Some(&mut value),
+                    Some(&mut exception),
+                );
+            }
         }
     }
 }

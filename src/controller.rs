@@ -803,6 +803,10 @@ pub enum Cmd {
     ExtUnpackedChosen(PathBuf),
     /// Circle's bridge extension told a page's Chrome tab id.
     ExtTabId(TabId, i64),
+    /// An extension asks for tabs, through the bridge.
+    ExtCall(Value),
+    /// The DevTools target of a tab's page, or nothing if it has gone.
+    ExtTarget(TabId, Option<String>),
     /// An extension popup's page wants this size.
     ExtPopupSize(c_int, c_int, c_int),
     ExtPopupClosed(c_int),
@@ -1183,6 +1187,7 @@ pub struct Controller {
     window_requested: bool,
     /// Each tab's id in Chromium's extension system.
     ext_tab_ids: HashMap<TabId, i64>,
+    ext_tabs: ext_tabs::ExtTabs,
     ext_popup: Option<extensions_ui::Popup>,
     /// The popup last closed, and when (see `open_extension_popup`).
     ext_popup_closed: Option<(String, std::time::Instant)>,
@@ -1526,6 +1531,7 @@ impl Controller {
             ext_waiting: 0,
             window_requested: false,
             ext_tab_ids: HashMap::new(),
+            ext_tabs: ext_tabs::ExtTabs::default(),
             ext_popup: None,
             ext_popup_closed: None,
             ext_card: None,
@@ -1898,6 +1904,8 @@ impl Controller {
             Cmd::ExtUpdated { id, path, version } => self.extension_updated(id, path, version),
             Cmd::ExtUnpackedChosen(path) => self.load_unpacked_extension(path),
             Cmd::ExtTabId(tab, chrome_id) => self.extension_tab_id(tab, chrome_id),
+            Cmd::ExtCall(call) => self.extension_call(call),
+            Cmd::ExtTarget(tab, target) => self.extension_target(tab, target),
             Cmd::ExtPopupSize(browser, width, height) => {
                 self.extension_popup_resized(browser, width, height)
             }
@@ -1934,10 +1942,11 @@ impl Controller {
             Cmd::PasswordFileChosen(path) => self.import_passwords(path),
             Cmd::BrowserCreated(Role::ExtPopup, browser) => self.extension_popup_created(browser),
             Cmd::BrowserCreated(role, browser) => {
-                if let Role::Tab(id) = role
-                    && self.automated.contains(&id)
-                {
-                    tell_automated(&browser);
+                if let Role::Tab(id) = role {
+                    if self.automated.contains(&id) {
+                        tell_automated(&browser);
+                    }
+                    self.extension_tab_created(id, &browser);
                 }
                 // Round the page and command bar to sit inside the window
                 // frame (macOS draws the corners; elsewhere they stay square).
@@ -3113,6 +3122,7 @@ impl Controller {
         self.drop_guard(id);
         self.automated.remove(&id);
         self.ext_tab_ids.remove(&id);
+        self.extension_tab_gone(id);
         self.network_detach(id);
         let Some(live) = self.live.remove(&id) else {
             return;
@@ -3505,12 +3515,6 @@ impl Controller {
     }
 
     fn open_tab(&mut self, url: &str, foreground: bool, opener: Option<TabId>) -> TabId {
-        let tab = self.session.new_tab(url);
-        let id = tab.id;
-        // What an agent's tab opens is the agent's doing too.
-        if opener.is_some_and(|o| self.automated.contains(&o)) {
-            self.automated.insert(id);
-        }
         // A tab opened from a page stays on the same side of fap mode as its
         // opener, whichever space is showing by then.
         let active = self.session.active_space;
@@ -3527,6 +3531,22 @@ impl Controller {
                 .unwrap_or(0),
             _ => active,
         };
+        self.open_tab_in(space_index, url, foreground, opener)
+    }
+
+    fn open_tab_in(
+        &mut self,
+        space_index: usize,
+        url: &str,
+        foreground: bool,
+        opener: Option<TabId>,
+    ) -> TabId {
+        let tab = self.session.new_tab(url);
+        let id = tab.id;
+        // What an agent's tab opens is the agent's doing too.
+        if opener.is_some_and(|o| self.automated.contains(&o)) {
+            self.automated.insert(id);
+        }
         // New tabs go to the top of "today", or right below their opener.
         let space = &mut self.session.spaces[space_index];
         let index = opener
@@ -4827,6 +4847,7 @@ impl Controller {
             self.place_recbar();
             self.push_state();
         }
+        self.tell_extensions();
     }
 
     /// Recording controls float over the page while the sidebar (where they
@@ -5277,6 +5298,7 @@ pub fn note_agent_activity() {
     schedule(Timer::AgentIdle, SHOW_FOR.as_millis() as i64 + 500);
 }
 
+mod ext_tabs;
 mod extensions_ui;
 mod google_ui;
 mod network_ui;
