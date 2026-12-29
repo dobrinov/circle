@@ -7,6 +7,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS: Circle crashed if you chose Cancel when a page asked whether to leave
+  or reload it, such as one with text you hadn't sent yet.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

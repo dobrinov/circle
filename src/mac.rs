@@ -956,6 +956,13 @@ define_class!(
         unsafe fn terminate(&self, _sender: Option<&AnyObject>) {
             menu_action(Action::Quit);
         }
+
+        /// Chromium calls this when someone chooses to stay on a page that
+        /// asks before it is left, whether or not Circle was quitting.
+        #[unsafe(method(cancelTerminate:))]
+        unsafe fn cancel_terminate(&self, _sender: Option<&AnyObject>) {
+            controller::cancel_close();
+        }
     }
 
     unsafe impl CrAppControlProtocol for CircleApplication {

@@ -1010,6 +1010,11 @@ pub fn can_close() -> c_int {
     ready as c_int
 }
 
+/// The window stays open after all: a page asked, and was kept.
+pub fn cancel_close() {
+    CLOSING.set(false);
+}
+
 pub fn on_window_destroyed() {
     WINDOW_GONE.set(true);
     // Agents can't reach a browser that's shutting down.
