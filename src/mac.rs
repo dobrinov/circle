@@ -14,7 +14,7 @@ use objc2::{
     AnyThread, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class,
     extern_methods, msg_send,
     rc::Retained,
-    runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel},
+    runtime::{AnyClass, AnyObject, Bool, Imp, NSObject, NSObjectProtocol, ProtocolObject, Sel},
     sel,
 };
 use objc2_app_kit::{
@@ -741,6 +741,55 @@ fn focus_pressed_overlay(event: &NSEvent) {
     }
 }
 
+/// Lets overlays (the sidebar peeking out, say) follow the pointer while the
+/// keyboard is elsewhere. Chromium ignores the pointer moving over a window
+/// that isn't active, and tells its page that the pointer left: the sidebar
+/// folded away from under it. (Not while a debugger is attached to the page,
+/// so a test over DevTools doesn't show this.)
+fn track_pointer_in_overlays() {
+    /// Chromium's `AcceptMouseEvents`.
+    const WHEN_IN_ACTIVE_WINDOW: usize = 0;
+    const ALWAYS: usize = 2;
+    unsafe extern "C-unwind" fn accepts_mouse_events(view: &NSView, _: Sel) -> usize {
+        if view.window().is_some_and(|w| w.parentWindow().is_some()) {
+            ALWAYS
+        } else {
+            WHEN_IN_ACTIVE_WINDOW
+        }
+    }
+    // By default this follows from the above, but a click that brings Circle
+    // to the front should do only that.
+    unsafe extern "C-unwind" fn accepts_first_mouse(
+        _: &NSView,
+        _: Sel,
+        _event: *mut AnyObject,
+    ) -> Bool {
+        Bool::NO
+    }
+    let Some(class) = AnyClass::get(c"RenderWidgetHostViewCocoa") else {
+        return;
+    };
+    let methods = [
+        (
+            sel!(acceptsMouseEventsOption),
+            accepts_mouse_events as unsafe extern "C-unwind" fn(&'static NSView, Sel) -> usize
+                as *const c_void,
+        ),
+        (
+            sel!(acceptsFirstMouse:),
+            accepts_first_mouse
+                as unsafe extern "C-unwind" fn(&'static NSView, Sel, *mut AnyObject) -> Bool
+                as *const c_void,
+        ),
+    ];
+    for (name, imp) in methods {
+        if let Some(method) = class.instance_method(name) {
+            // SAFETY: both have the signatures of the methods they replace.
+            unsafe { method.set_implementation(std::mem::transmute::<*const c_void, Imp>(imp)) };
+        }
+    }
+}
+
 /// Follows the pointer until the button is released, resizing from `edges`.
 fn track_resize(window: &NSWindow, edges: Edges) {
     let Some(mtm) = MainThreadMarker::new() else {
@@ -1153,6 +1202,7 @@ pub fn install_app_delegate() -> Retained<CircleAppDelegate> {
     let app = NSApp(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     install_menu(mtm, &app);
+    track_pointer_in_overlays();
     delegate
 }
 

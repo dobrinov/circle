@@ -7,6 +7,12 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS: with the sidebar collapsed, it folded away while you were still
+  pointing at it if you had last clicked in a page, so you couldn't reach the
+  address bar.
+
 ## [0.3.4] - 2026-12-28
 
 ### Added
