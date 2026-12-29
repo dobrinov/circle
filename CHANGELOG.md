@@ -19,6 +19,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
   or reload it, such as one with text you hadn't sent yet.
 - Closing a tab whose page asks whether to leave now waits for your answer. The
   tab used to close even if you chose Cancel.
+- An extension that restarts itself, as some do to update, was switched off until
+  Circle restarted, and reloading it didn't help.
 
 ## [0.4.0] - 2026-12-29
 

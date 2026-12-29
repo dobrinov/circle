@@ -945,7 +945,25 @@ impl Controller {
     }
 }
 
+/// Turns on Chromium's developer mode. Without it, Chromium switches off an
+/// extension that restarts itself (`chrome.runtime.reload`), as Circle loads
+/// all of them unpacked, and loading it again doesn't switch it back on.
+fn allow_unpacked() {
+    let (Some(context), Some(mut on)) = (request_context_get_global_context(), value_create())
+    else {
+        return;
+    };
+    on.set_bool(1);
+    // Not `default()`: that is a null pointer, which CEF refuses.
+    let mut error = CefString::from("");
+    let name = CefString::from("extensions.ui.developer_mode");
+    if context.set_preference(Some(&name), Some(&mut on), Some(&mut error)) == 0 {
+        eprintln!("circle: couldn't turn on developer mode: {error}");
+    }
+}
+
 fn load(path: PathBuf, expected: Option<String>, purpose: LoadPurpose) {
+    allow_unpacked();
     let params = json!({ "path": path.to_string_lossy() });
     engine::call("Extensions.loadUnpacked", params, move |result| {
         let result = result.and_then(|r| {
