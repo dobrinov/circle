@@ -685,7 +685,8 @@ fn chrome_hit(window: &NSWindow, event: &NSEvent) -> Option<ChromeHit> {
 /// Moves and resizes the frameless main window ourselves rather than relying
 /// on Chromium's hit-testing: a press in a draggable area starts a native
 /// window drag, and a press on an edge resizes. A double-click anywhere on the
-/// frame enters or leaves full screen. Returns true if the event was consumed.
+/// frame makes the window fill the screen, or puts it back as it was. Returns
+/// true if the event was consumed.
 fn handle_window_chrome(event: &NSEvent) -> bool {
     if event.r#type() != NSEventType::LeftMouseDown {
         return false;
@@ -701,7 +702,11 @@ fn handle_window_chrome(event: &NSEvent) -> bool {
         return false;
     };
     if event.clickCount() == 2 {
-        controller::dispatch(Cmd::Action(Action::Fullscreen));
+        if is_full_screen(&window) {
+            controller::dispatch(Cmd::Action(Action::Fullscreen));
+        } else {
+            window.zoom(None);
+        }
         return true;
     }
     match hit {

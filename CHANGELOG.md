@@ -7,6 +7,12 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Changed
+
+- macOS: double-clicking the window's frame, or an empty part of the sidebar,
+  makes the window as large as the screen allows instead of going full screen.
+  Double-click again to go back to the size before.
+
 ### Fixed
 
 - macOS: Circle crashed if you chose Cancel when a page asked whether to leave
