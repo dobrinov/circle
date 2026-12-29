@@ -18,6 +18,12 @@ as you go; `cargo xtask release <version>` turns them into a release.
   the page underneath as it was, and gives you a five-minute break if you
   really want one.
 
+### Changed
+
+- macOS: double-click the frame around the page, or an empty part of the
+  sidebar, for full screen, and again to go back to the size before. The thin
+  outer edge ignored double-clicks, and the rest only zoomed the window.
+
 ## [0.3.5] - 2026-12-29
 
 ### Fixed

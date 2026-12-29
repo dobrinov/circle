@@ -27,7 +27,7 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath};
-use objc2_foundation::{NSArray, NSData, NSDate, NSString, NSURL, NSUserDefaults, ns_string};
+use objc2_foundation::{NSArray, NSData, NSDate, NSString, NSURL, ns_string};
 use objc2_quartz_core::{CALayer, CAShapeLayer, CATransaction, kCAFillRuleEvenOdd};
 use std::{
     cell::{Cell, RefCell},
@@ -601,6 +601,8 @@ struct Edges {
 enum ChromeHit {
     Resize(Edges),
     Drag,
+    /// The rest of the frame around the page.
+    Frame,
 }
 
 thread_local! {
@@ -629,7 +631,11 @@ fn resize_edges(window: &NSWindow, x: f64, y: f64) -> Option<Edges> {
     })
 }
 
-/// The main window, if `event` belongs to it and it is not full screen.
+fn is_full_screen(window: &NSWindow) -> bool {
+    window.styleMask().contains(NSWindowStyleMask::FullScreen)
+}
+
+/// The main window, if `event` belongs to it.
 fn main_window_for(event: &NSEvent) -> Option<Retained<NSWindow>> {
     let mtm = MainThreadMarker::new()?;
     let window = event.window(mtm)?;
@@ -639,8 +645,7 @@ fn main_window_for(event: &NSEvent) -> Option<Retained<NSWindow>> {
             .as_ref()
             .is_some_and(|w| std::ptr::eq(&**w, &*window))
     });
-    let fullscreen = window.styleMask().contains(NSWindowStyleMask::FullScreen);
-    (is_main && !fullscreen).then_some(window)
+    is_main.then_some(window)
 }
 
 /// Classifies a point in the main window: an edge to resize, a draggable
@@ -665,16 +670,22 @@ fn chrome_hit(window: &NSWindow, event: &NSEvent) -> Option<ChromeHit> {
     if let Some(edges) = resize_edges(window, point.x, point.y) {
         return Some(ChromeHit::Resize(edges));
     }
-    let height = window.contentView()?.frame().size.height;
+    let size = window.contentView()?.frame().size;
     let draggable =
-        TITLEBAR.with(|t| in_drag_region(&t.borrow().regions, point.x, height - point.y));
-    draggable.then_some(ChromeHit::Drag)
+        TITLEBAR.with(|t| in_drag_region(&t.borrow().regions, point.x, size.height - point.y));
+    if draggable {
+        return Some(ChromeHit::Drag);
+    }
+    let gap = f64::from(controller::GAP);
+    let on_frame =
+        point.x < gap || point.y < gap || point.x > size.width - gap || point.y > size.height - gap;
+    on_frame.then_some(ChromeHit::Frame)
 }
 
 /// Moves and resizes the frameless main window ourselves rather than relying
 /// on Chromium's hit-testing: a press in a draggable area starts a native
-/// window drag (double-click zooms or minimizes, per System Settings), and a
-/// press on an edge resizes. Returns true if the event was consumed.
+/// window drag, and a press on an edge resizes. A double-click anywhere on the
+/// frame enters or leaves full screen. Returns true if the event was consumed.
 fn handle_window_chrome(event: &NSEvent) -> bool {
     if event.r#type() != NSEventType::LeftMouseDown {
         return false;
@@ -682,20 +693,29 @@ fn handle_window_chrome(event: &NSEvent) -> bool {
     let Some(window) = main_window_for(event) else {
         return false;
     };
-    match chrome_hit(&window, event) {
-        Some(ChromeHit::Resize(edges)) => {
+    // A page showing a video in full screen has no frame around it.
+    if TITLEBAR.with(|t| t.borrow().regions.is_empty()) {
+        return false;
+    }
+    let Some(hit) = chrome_hit(&window, event) else {
+        return false;
+    };
+    if event.clickCount() == 2 {
+        controller::dispatch(Cmd::Action(Action::Fullscreen));
+        return true;
+    }
+    match hit {
+        // It can't be moved or resized.
+        _ if is_full_screen(&window) => false,
+        ChromeHit::Resize(edges) => {
             track_resize(&window, edges);
             true
         }
-        Some(ChromeHit::Drag) if event.clickCount() == 2 => {
-            perform_titlebar_action(&window);
-            true
-        }
-        Some(ChromeHit::Drag) => {
+        ChromeHit::Drag => {
             window.performWindowDragWithEvent(event);
             true
         }
-        None => false,
+        ChromeHit::Frame => false,
     }
 }
 
@@ -873,6 +893,9 @@ fn update_resize_cursor(event: &NSEvent) {
         return;
     }
     let edges = main_window_for(event).and_then(|window| {
+        if is_full_screen(&window) {
+            return None;
+        }
         let point = event.locationInWindow();
         resize_edges(&window, point.x, point.y)
     });
@@ -901,25 +924,6 @@ fn in_drag_region(regions: &[cef::DraggableRegion], x: f64, y: f64) -> bool {
         }
     }
     draggable
-}
-
-fn perform_titlebar_action(window: &NSWindow) {
-    let defaults = NSUserDefaults::standardUserDefaults();
-    let action = defaults
-        .stringForKey(ns_string!("AppleActionOnDoubleClick"))
-        .map(|s| s.to_string());
-    let minimize = match action.as_deref() {
-        Some("None") => return,
-        Some("Minimize") => true,
-        Some(_) => false,
-        // Older systems only stored this boolean.
-        None => defaults.boolForKey(ns_string!("AppleMiniaturizeOnDoubleClick")),
-    };
-    if minimize {
-        window.miniaturize(None);
-    } else {
-        window.zoom(None);
-    }
 }
 
 #[derive(Default)]
