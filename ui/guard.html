@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Off limits</title>
+    <link rel="stylesheet" href="common.css" />
+    <style>
+      :root { --ground: hsl(var(--hue) 45% 95%); --ink: hsl(var(--hue) 30% 14%); --soft: hsl(var(--hue) 15% 36%); --key: hsl(0 0% 100% / 0.75); --orbit-face: #fff; }
+      @media (prefers-color-scheme: dark) {
+        :root { --ground: hsl(var(--hue) 30% 10%); --ink: hsl(var(--hue) 25% 94%); --soft: hsl(var(--hue) 12% 70%); --key: hsl(0 0% 100% / 0.1); --orbit-face: hsl(var(--hue) 25% 17%); }
+      }
+      body { display: grid; place-items: center; overflow: auto; background: var(--ground); color: var(--ink); font-size: 15px; line-height: 1.5; }
+      main { width: 100%; max-width: 520px; padding: 24px; text-align: center; }
+      .orbit { display: block; width: min(168px, 40vw); margin: 0 auto 12px; color: var(--ink); animation: bob 4s ease-in-out infinite; }
+      .orbit .eyes { animation: look 7s ease-in-out infinite; }
+      @keyframes bob { 50% { transform: translateY(-7px) rotate(1.500deg); } }
+      @keyframes look { 0%, 40%, 100% { transform: none; } 46%, 60% { transform: translateX(-4px); } 66%, 84% { transform: translateX(4px); } }
+      h1 { margin: 0; font-size: clamp(24px, 5vw, 34px); line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+      #why { margin: 10px 0 24px; color: var(--soft); text-wrap: balance; }
+      #why b { color: var(--ink); overflow-wrap: anywhere; }
+      .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+      .button { position: relative; overflow: hidden; height: 44px; padding: 0 20px; border-radius: 12px; background: var(--key); font-weight: 600; }
+      .button.primary { background: var(--ink); color: var(--ground); }
+      .button:hover { filter: brightness(1.06); }
+      .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      /* Fills up while the button is held. */
+      #break::before { content: ""; position: absolute; inset: 0; background: #f2a600; opacity: 0.45; transform: scaleX(0); transform-origin: left; transition: transform 0.25s; }
+      #break.held::before { transform: scaleX(1); transition: transform var(--hold) linear; }
+      #break span { position: relative; }
+      #break.held { animation: wiggle 0.3s linear infinite; }
+      @keyframes wiggle { 25% { transform: rotate(-0.800deg); } 75% { transform: rotate(0.800deg); } }
+      #hint { min-height: 22px; margin: 12px 0 0; color: var(--soft); font-size: 13px; }
+      #today { margin: 22px 0 0; color: var(--soft); font-size: 13px; }
+      #stats { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+      @media (prefers-reduced-motion: reduce) { .orbit, .orbit .eyes, #break.held { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <main hidden>
+      <div id="orbit"></div>
+      <h1 id="line"></h1>
+      <p id="why"></p>
+      <div class="actions">
+        <button class="button primary" id="close">Close this tab</button>
+        <button class="button" id="break"><span></span></button>
+      </div>
+      <p id="hint" role="status"></p>
+      <p id="today"></p>
+      <button id="stats">Stats &amp; focus</button>
+    </main>
+    <script src="common.js"></script>
+    <script src="mascot.js"></script>
+    <script src="guard.js"></script>
+  </body>
+</html>

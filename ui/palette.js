@@ -60,6 +60,7 @@
     ["Check for Updates", () => circle.action("show_updates")],
     ["What's New in Circle", () => circle.action("show_whats_new")],
     [() => (state?.bug_report ? "Finish Bug Report" : "Report a Bug"), () => (state?.bug_report ? circle.send({ cmd: "bug_report_stop" }) : circle.action("report_bug"))],
+    ["Stats & Focus: Where Your Time Goes, Off-Limits Hours", () => circle.action("show_stats")],
     ["History", () => circle.action("show_history")],
     ["Appearance: Dark", () => circle.action({ appearance: "dark" })],
     ["Appearance: Light", () => circle.action({ appearance: "light" })],

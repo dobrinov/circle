@@ -18,6 +18,7 @@ pub mod recorder;
 pub mod remote;
 pub mod scheme;
 pub mod updater;
+pub mod usage;
 pub mod views;
 pub mod whatsnew;
 

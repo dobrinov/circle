@@ -42,6 +42,8 @@ Written in Rust on top of Chromium via the
 - **History** (`⌘Y` / `Ctrl+H`): searchable, grouped by day, entries removable;
   also offered in Spotlight. **Clear browsing data** (`⌘⇧⌫`) by time range:
   history, cookies, cache
+- **Stats & Focus** (`circle://stats`): how long you spend where, kept only on
+  your computer, and hours in which the sites you pick are off limits
 - **Local dev servers stand out**: tabs on `localhost`, `*.localhost`, `127.x.x.x`,
   `[::1]` or `0.0.0.0` get a "DEV" badge in the sidebar and address bar (which
   also shows the port), and on macOS a striped frame in the space's color

@@ -113,6 +113,8 @@ pub enum Action {
     ToggleAgentAccess,
     DockDevTools(DevToolsDock),
     ShowHistory,
+    /// Website statistics and off-limits hours.
+    ShowStats,
     ClearBrowsingData,
     Appearance(Appearance),
     ShowSettings,
@@ -343,6 +345,23 @@ pub enum UiCmd {
     ExtLoadUnpacked,
     /// Open the Chrome Web Store.
     ExtStore,
+    /// The statistics page: whether to keep them, and the off-limits hours.
+    SetUsage {
+        collect: bool,
+        periods: Vec<crate::usage::Period>,
+    },
+    ClearUsage,
+    /// The page covering an off-limits site: it loaded, wants a short break,
+    /// or closes the tab.
+    GuardReady {
+        tab: TabId,
+    },
+    GuardBreak {
+        tab: TabId,
+    },
+    GuardClose {
+        tab: TabId,
+    },
     /// The floating recording controls' size, to fit their overlay to.
     RecbarSize {
         width: c_int,
@@ -714,6 +733,9 @@ pub enum Cmd {
     PermissionDismissed(u64),
     Save,
     Tick,
+    UsageTick,
+    /// The page of this tab is playing something (none: it isn't).
+    UsagePlaying(Option<TabId>),
     AnimateSidebar,
     AnimatePeek,
     /// A page view moved or resized.
@@ -857,6 +879,7 @@ pub fn dispatch_from_any_thread(cmd: UiCmd) {
 enum Timer {
     Save,
     Tick,
+    Usage,
     Animate,
     AnimatePeek,
     AgentIdle,
@@ -899,6 +922,7 @@ wrap_task! {
             dispatch(match self.timer {
                 Timer::Save => Cmd::Save,
                 Timer::Tick => Cmd::Tick,
+                Timer::Usage => Cmd::UsageTick,
                 Timer::Google => Cmd::GooglePoll,
                 Timer::GoogleAgain => Cmd::GoogleAgain,
                 Timer::Animate => Cmd::AnimateSidebar,
@@ -917,6 +941,7 @@ wrap_task! {
 /// Creates the controller and the main window. Called once CEF is ready.
 pub fn start(profile_dir: &Path, initial_urls: Vec<String>) {
     crate::history::load(profile_dir);
+    crate::usage::load(profile_dir);
     let mut controller = Controller::new(profile_dir);
     controller.apply_appearance();
     // An update downloaded last time, not installed yet.
@@ -940,6 +965,7 @@ pub fn start(profile_dir: &Path, initial_urls: Vec<String>) {
     }
     schedule(Timer::ExtensionsUpdate, 60_000);
     schedule(Timer::Tick, TICK_MS);
+    schedule(Timer::Usage, usage_ui::TICK_MS);
     schedule(Timer::Google, 3_000);
     // The first update check waits until startup has settled.
     schedule(Timer::UpdateCheck, 15_000);
@@ -1033,6 +1059,14 @@ pub struct Controller {
     peek: BrowserView,
     /// The splash in the page area while no tab is shown.
     start: BrowserView,
+    /// Pages covering tabs whose site is off limits right now.
+    guards: HashMap<TabId, usage_ui::Guard>,
+    usage_last: std::time::Instant,
+    usage_ticks: u32,
+    /// The tab found playing something while nobody touched the computer.
+    usage_playing: Option<TabId>,
+    /// The off-limits periods running at the last look.
+    usage_running: Option<Vec<u32>>,
     start_ready: bool,
     peek_overlay: Option<OverlayController>,
     peek_open: bool,
@@ -1386,6 +1420,11 @@ impl Controller {
             peek,
             start,
             start_ready: false,
+            guards: HashMap::new(),
+            usage_last: std::time::Instant::now(),
+            usage_ticks: 0,
+            usage_playing: None,
+            usage_running: None,
             peek_overlay: None,
             peek_open: false,
             peek_width: f64::from(PEEK_STRIP),
@@ -1548,6 +1587,7 @@ impl Controller {
                 if self.session.active_tab() == Some(id) {
                     self.ext_follow_tab();
                 }
+                self.check_guards();
                 self.changed();
             }
             Cmd::Favicon(id, url) => {
@@ -1808,7 +1848,12 @@ impl Controller {
                     self.close_extension_popup();
                 }
             }
-            Cmd::PageLoaded(tab) => self.inject_password_helper(tab),
+            Cmd::PageLoaded(tab) => {
+                self.inject_password_helper(tab);
+                self.hush(tab);
+            }
+            Cmd::UsageTick => self.usage_tick(),
+            Cmd::UsagePlaying(tab) => self.usage_playing = tab,
             Cmd::PageUnloaded(browser) => self.release_closed(browser),
             Cmd::PasswordsPing(tab) => self.collect_password_news(tab),
             Cmd::PasswordsNews(tab, context, events) => self.password_news(tab, context, events),
@@ -2009,11 +2054,7 @@ impl Controller {
                     "end" => {
                         self.drag_devtools(GripDrag::End);
                         // Give the keyboard back to the page.
-                        if let Some(live) =
-                            self.session.active_tab().and_then(|id| self.live.get(&id))
-                        {
-                            live.view.request_focus();
-                        }
+                        self.focus_active_page();
                     }
                     _ => {}
                 }
@@ -2134,6 +2175,14 @@ impl Controller {
                     self.changed();
                 }
             }
+            UiCmd::SetUsage { collect, periods } => self.set_usage(collect, periods),
+            UiCmd::ClearUsage => {
+                crate::usage::clear(0);
+                crate::usage::save();
+            }
+            UiCmd::GuardReady { tab } => self.guard_ready(tab),
+            UiCmd::GuardBreak { tab } => self.guard_break(tab),
+            UiCmd::GuardClose { tab } => self.close_tab(tab),
             UiCmd::DeleteHistory { url, at } => {
                 crate::history::delete(&url, at);
                 self.changed();
@@ -2230,9 +2279,7 @@ impl Controller {
                 }
             }
             UiCmd::FocusPage => {
-                if let Some(live) = self.session.active_tab().and_then(|id| self.live.get(&id)) {
-                    live.view.request_focus();
-                }
+                self.focus_active_page();
             }
             UiCmd::Peek { open } => {
                 let open = open && !self.session.sidebar_visible;
@@ -2540,6 +2587,7 @@ impl Controller {
             }
             Action::Network => self.toggle_network(),
             Action::ShowHistory => self.show_history(false),
+            Action::ShowStats => self.show_page("circle://ui/stats.html"),
             Action::ShowSettings => {
                 if self.palette_mode == Some(PaletteMode::Settings) {
                     self.close_palette();
@@ -2989,6 +3037,7 @@ impl Controller {
     }
 
     fn destroy_live(&mut self, id: TabId) {
+        self.drop_guard(id);
         self.automated.remove(&id);
         self.ext_tab_ids.remove(&id);
         self.network_detach(id);
@@ -3033,18 +3082,24 @@ impl Controller {
         if shown.len() < 2 && self.folded().is_none() {
             self.split = None;
         }
+        self.sync_guards();
         self.layout_pages();
         self.make_split_grip();
         for (id, live) in &self.live {
-            live.view.set_visible(shown.contains(id) as c_int);
+            let covered = self.guards.contains_key(id);
+            live.view
+                .set_visible((shown.contains(id) && !covered) as c_int);
+        }
+        for guard in self.guards.values() {
+            guard.view.set_visible(1);
         }
         // The panel lays pages out in child order, which is the order they
         // were opened in: put the left (or top) one first.
         if let Some((first, second)) = self.split {
             for id in [first, second] {
-                if let Some(live) = self.live.get(&id) {
+                if let Some(view) = self.pane(id) {
                     self.pages
-                        .reorder_child_view(Some(&mut View::from(&live.view)), -1);
+                        .reorder_child_view(Some(&mut View::from(view)), -1);
                 }
             }
         }
@@ -3079,8 +3134,8 @@ impl Controller {
         if let (Some(layout), Some((first, second))) = (layout, self.split) {
             let share = self.split_share.clamp(1, 999) as c_int;
             for (id, flex) in [(first, share), (second, 1000 - share)] {
-                if let Some(live) = self.live.get(&id) {
-                    layout.set_flex_for_view(Some(&mut View::from(&live.view)), flex);
+                if let Some(view) = self.pane(id) {
+                    layout.set_flex_for_view(Some(&mut View::from(view)), flex);
                 }
             }
         }
@@ -3116,7 +3171,7 @@ impl Controller {
         }
         let shown = self.shown_tabs();
         let views = match shown[..] {
-            [a, b] if !covered && !self.fullscreen => self.live.get(&a).zip(self.live.get(&b)),
+            [a, b] if !covered && !self.fullscreen => self.pane(a).zip(self.pane(b)),
             _ => None,
         };
         let Some((first, second)) = views else {
@@ -3124,7 +3179,7 @@ impl Controller {
             return;
         };
         let (content, pages) = (self.content.bounds(), self.pages.bounds());
-        let (a, b) = (first.view.bounds(), second.view.bounds());
+        let (a, b) = (first.bounds(), second.bounds());
         let (x, y) = (content.x + pages.x, content.y + pages.y);
         let bounds = if self.split_stacked {
             Rect {
@@ -3203,14 +3258,14 @@ impl Controller {
             }
             return;
         }
-        let Some(first) = self.split.and_then(|(a, _)| self.live.get(&a)) else {
+        let Some(first) = self.split.and_then(|(a, _)| self.pane(a)) else {
             return;
         };
         let pages = self.pages.bounds();
         let (size, total, delta) = if self.split_stacked {
-            (first.view.bounds().height, pages.height - GAP, dy)
+            (first.bounds().height, pages.height - GAP, dy)
         } else {
-            (first.view.bounds().width, pages.width - GAP, dx)
+            (first.bounds().width, pages.width - GAP, dx)
         };
         match phase {
             "start" => {
@@ -3266,9 +3321,9 @@ impl Controller {
             let mut pages: Vec<(Rect, bool)> = self
                 .shown_tabs()
                 .iter()
-                .filter_map(|id| Some((self.live.get(id)?, self.session.tab(*id)?)))
-                .map(|(live, tab)| {
-                    let rect = offset(live.view.bounds(), content.x + area.x, content.y + area.y);
+                .filter_map(|id| Some((self.pane(*id)?, self.session.tab(*id)?)))
+                .map(|(view, tab)| {
+                    let rect = offset(view.bounds(), content.x + area.x, content.y + area.y);
                     (rect, is_local_url(&tab.url))
                 })
                 .collect();
@@ -3356,9 +3411,9 @@ impl Controller {
         self.ensure_live(id);
         self.layout_tabs();
         if self.palette_mode.is_none()
-            && let Some(live) = self.live.get(&id)
+            && let Some(view) = self.pane(id)
         {
-            live.view.request_focus();
+            view.request_focus();
         }
         self.changed();
     }
@@ -3950,6 +4005,7 @@ impl Controller {
         if history {
             let since = hours.map_or(0, |h| now().saturating_sub(h * 3600));
             crate::history::clear_since(since);
+            crate::usage::clear(since);
             // "Recently closed" is history too.
             self.session
                 .archive
@@ -4468,6 +4524,7 @@ impl Controller {
         let shots: Vec<(TabId, Rect)> = self
             .shown_tabs()
             .into_iter()
+            .filter(|id| !self.guards.contains_key(id))
             .filter_map(|id| {
                 let b = self.live.get(&id)?.view.bounds();
                 let rect = Rect {
@@ -4525,9 +4582,7 @@ impl Controller {
             }
             self.find_result = (0, 0);
         }
-        if let Some(live) = self.session.active_tab().and_then(|id| self.live.get(&id)) {
-            live.view.request_focus();
-        }
+        self.focus_active_page();
         self.ui_dirty = true;
     }
 
@@ -4658,6 +4713,7 @@ impl Controller {
 
     fn save(&self) {
         crate::history::save();
+        crate::usage::save();
         if let Err(err) = self.session.save(&self.session_path) {
             eprintln!("circle: failed to save session: {err}");
         }
@@ -4740,6 +4796,7 @@ impl Controller {
         }
         self.push_settings();
         self.push_network();
+        self.push_stats_hue();
     }
 
     fn tab_json(&self, tab: &crate::model::Tab) -> Value {
@@ -5122,6 +5179,7 @@ mod extensions_ui;
 mod google_ui;
 mod network_ui;
 mod passwords_ui;
+mod usage_ui;
 use passwords_ui::confirm_owner;
 
 #[cfg(test)]

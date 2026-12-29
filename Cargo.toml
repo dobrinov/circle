@@ -90,7 +90,7 @@ block2 = "0.6"
 
 [target."cfg(windows)".dependencies]
 keyring = { version = "3", features = ["windows-native"] }
-windows = { version = "0.61", features = ["Security_Credentials_UI", "Foundation", "Win32_Foundation", "Win32_Security", "Win32_System_Pipes", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.61", features = ["Security_Credentials_UI", "Foundation", "Win32_Foundation", "Win32_Security", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # Image and GIF encoding crunch numbers; keep them fast in debug builds too.
 [profile.dev.package."*"]

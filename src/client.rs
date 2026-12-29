@@ -40,6 +40,8 @@ pub enum Role {
     ExtCard,
     /// An extension's popup, opened from its button in the sidebar.
     ExtPopup,
+    /// Covers a tab whose site is off limits right now.
+    Guard(TabId),
     /// A Chrome window an extension opened (`chrome.windows.create`); its
     /// page moves to a Circle tab and the window closes.
     Stray,
@@ -397,6 +399,7 @@ wrap_life_span_handler! {
                     | Role::Peek
                     | Role::Recorder
                     | Role::Start
+                    | Role::Guard(_)
                     | Role::RecBar
                     | Role::Splitter
                     | Role::Autofill
@@ -418,7 +421,7 @@ wrap_life_span_handler! {
         /// itself. Popups own their window, and during shutdown the main
         /// window is closing anyway.
         fn do_close(&self, browser: Option<&mut Browser>) -> c_int {
-            if let (Role::Tab(_) | Role::ExtPopup, Some(browser)) = (self.role, browser) {
+            if let (Role::Tab(_) | Role::Guard(_) | Role::ExtPopup, Some(browser)) = (self.role, browser) {
                 // Later, as releasing the view destroys the browser that is
                 // calling this.
                 let id = browser.identifier();
@@ -510,6 +513,7 @@ wrap_request_handler! {
                     | Role::Peek
                     | Role::Recorder
                     | Role::Start
+                    | Role::Guard(_)
                     | Role::RecBar
                     | Role::Splitter
                     | Role::Autofill

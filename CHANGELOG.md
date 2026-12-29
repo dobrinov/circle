@@ -7,6 +7,17 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- Stats & Focus (`circle://stats`, or from the View menu, Spotlight and
+  Settings): how long you spend on which websites, by day, week and month,
+  with a little help from Orbit. Kept only on your computer, never for fap
+  mode, and you can turn it off or clear it.
+- Off-limits hours: pick the hours you work (or sleep) and the sites to stay
+  away from, or how many minutes they get. Circle covers those sites, keeps
+  the page underneath as it was, and gives you a five-minute break if you
+  really want one.
+
 ## [0.3.5] - 2026-12-29
 
 ### Fixed

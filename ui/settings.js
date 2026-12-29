@@ -118,6 +118,7 @@
   $("archive").addEventListener("change", (e) => update({ archive_after_hours: Number(e.target.value) }));
   $("agent").addEventListener("click", (e) => update({ agent_access: e.target.getAttribute("aria-checked") !== "true" }));
   $("history").addEventListener("click", () => circle.action("show_history"));
+  $("stats").addEventListener("click", () => circle.action("show_stats"));
   $("clear").addEventListener("click", () => circle.action("clear_browsing_data"));
   $("report-bug").addEventListener("click", () => circle.action("report_bug"));
   $("check-updates").addEventListener("click", () => circle.action("check_for_updates"));

@@ -835,7 +835,7 @@ impl Session {
         // Circle's own pages go by the short address the sidebar shows.
         if let Some(page) = input.strip_prefix("circle://")
             && let page = page.trim_end_matches('/')
-            && ["history", "settings", "extensions", "bugreport"].contains(&page)
+            && ["history", "stats", "settings", "extensions", "bugreport"].contains(&page)
         {
             return format!("circle://ui/{page}.html");
         }

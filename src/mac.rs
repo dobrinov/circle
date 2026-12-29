@@ -699,6 +699,11 @@ fn handle_window_chrome(event: &NSEvent) -> bool {
     }
 }
 
+/// Whether Circle is the app in front.
+pub fn is_active() -> bool {
+    MainThreadMarker::new().is_some_and(|mtm| NSApp(mtm).isActive())
+}
+
 /// The name of the app that opens `url`, if there is one.
 pub fn app_for_url(url: &str) -> Option<String> {
     let url = NSURL::URLWithString(&NSString::from_str(url))?;
@@ -1097,6 +1102,11 @@ define_class!(
             menu_action(Action::ShowUpdates);
         }
 
+        #[unsafe(method(circleShowStats:))]
+        fn show_stats(&self, _sender: Option<&AnyObject>) {
+            menu_action(Action::ShowStats);
+        }
+
         #[unsafe(method(circleShowExtensions:))]
         fn show_extensions(&self, _sender: Option<&AnyObject>) {
             menu_action(Action::ShowExtensions);
@@ -1437,6 +1447,7 @@ fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
             ),
             separator(),
             item(mtm, "History", Some(sel!(circleShowHistory:)), "y", cmd),
+            item(mtm, "Stats & Focus", Some(sel!(circleShowStats:)), "", cmd),
             item(
                 mtm,
                 "Clear Browsing Data…",

@@ -195,6 +195,31 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../ui/history.js"),
     ),
     (
+        "/stats.html",
+        "text/html",
+        include_bytes!("../ui/stats.html"),
+    ),
+    (
+        "/stats.js",
+        "text/javascript",
+        include_bytes!("../ui/stats.js"),
+    ),
+    (
+        "/guard.html",
+        "text/html",
+        include_bytes!("../ui/guard.html"),
+    ),
+    (
+        "/guard.js",
+        "text/javascript",
+        include_bytes!("../ui/guard.js"),
+    ),
+    (
+        "/mascot.js",
+        "text/javascript",
+        include_bytes!("../ui/mascot.js"),
+    ),
+    (
         "/extensions.html",
         "text/html",
         include_bytes!("../ui/extensions.html"),
@@ -242,6 +267,7 @@ fn request_body(request: &mut Request) -> Vec<u8> {
 fn is_tab_page(url: &str) -> bool {
     [
         "history.html",
+        "stats.html",
         "settings.html",
         "extensions.html",
         "bugreport.html",
@@ -302,7 +328,8 @@ wrap_scheme_handler_factory! {
             let path = url::Url::parse(&url).ok()?.path().to_owned();
 
             // Circle's own pages may use the API: the sidebar and command bar
-            // (by browser), and the history, settings, extensions and bug report pages
+            // (by browser), and the history, statistics, settings, extensions and bug
+            // report pages
             // while one is the top-level page of its tab. Websites can't
             // load or embed circle:// pages.
             let is_internal_page = frame.is_some_and(|f| {
@@ -336,6 +363,14 @@ wrap_scheme_handler_factory! {
                 return response(200, "application/json", body);
             }
 
+            if path == "/api/usage" {
+                if !trusted {
+                    return response(403, "text/plain", b"forbidden".to_vec());
+                }
+                let body = serde_json::to_vec(&crate::usage::json(crate::model::now()));
+                return response(200, "application/json", body.unwrap_or_default());
+            }
+
             if path == "/api/recording" {
                 if !ui_browser {
                     return response(403, "text/plain", b"forbidden".to_vec());
@@ -366,6 +401,8 @@ wrap_scheme_handler_factory! {
                                     | UiCmd::ClearBrowsingData { .. }
                                     | UiCmd::Settings { .. }
                                     | UiCmd::SettingsReady
+                                    | UiCmd::SetUsage { .. }
+                                    | UiCmd::ClearUsage
                                     | UiCmd::ExtensionsReady
                                     | UiCmd::ExtEnable { .. }
                                     | UiCmd::ExtReload { .. }
@@ -379,6 +416,7 @@ wrap_scheme_handler_factory! {
                                     | UiCmd::Navigate { new_tab: true, .. }
                                     | UiCmd::Action {
                                         action: Action::ShowHistory
+                                            | Action::ShowStats
                                             | Action::ShowExtensions
                                             | Action::Restart
                                             | Action::ClearBrowsingData
@@ -505,6 +543,7 @@ mod tests {
         for url in [
             "circle://ui/history.html",
             "circle://ui/history.html?clear",
+            "circle://ui/stats.html#focus",
             "circle://ui/settings.html#updates",
             "circle://ui/extensions.html#abc",
             "circle://ui/bugreport.html",
@@ -515,6 +554,7 @@ mod tests {
             "circle://ui/history.htmlx",
             "circle://ui/settings.html.evil",
             "circle://ui/sidebar.html",
+            "circle://ui/guard.html",
             "https://circle/ui/settings.html",
             "circle://uix/settings.html",
         ] {

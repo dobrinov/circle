@@ -129,7 +129,7 @@ wrap_browser_view_delegate! {
 
     impl ViewDelegate {
         fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
-            if let Role::Tab(_) | Role::Start | Role::DevTools(_) | Role::Network = self.role {
+            if let Role::Tab(_) | Role::Guard(_) | Role::Start | Role::DevTools(_) | Role::Network = self.role {
                 controller::dispatch(Cmd::PageLayout);
             }
         }
@@ -139,7 +139,7 @@ wrap_browser_view_delegate! {
                 // Box layouts read only the main axis, so one value serves both.
                 Role::DevTools(_) => Size { width: DEVTOOLS_SIZE.get(), height: DEVTOOLS_SIZE.get() },
                 // Pages share the space by their flex alone (see `layout_tabs`).
-                Role::Tab(_) => Size { width: 1, height: 1 },
+                Role::Tab(_) | Role::Guard(_) => Size { width: 1, height: 1 },
                 Role::Network => Size { width: NETWORK_SIZE.get(), height: NETWORK_SIZE.get() },
                 Role::Sidebar => Size { width: SIDEBAR_CURRENT_WIDTH.get(), height: 600 },
                 _ => Size { width: 600, height: 400 },
