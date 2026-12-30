@@ -117,6 +117,8 @@ pub enum Action {
     ToggleSplitDirection,
     /// Collapses the split page you're not on, or brings it back.
     FoldSplit,
+    /// The two pages of a split view trade places.
+    SwapSplit,
     Zoom(i32),
     DevTools,
     /// Opens or closes the Network tool.
@@ -233,6 +235,10 @@ pub enum UiCmd {
     },
     /// Collapses the page next to `id` in split view, or brings it back.
     FoldSplit {
+        id: TabId,
+    },
+    /// Closes the side of the split view showing `id`; the tab stays open.
+    LeaveSplit {
         id: TabId,
     },
     /// Ends the split view a tab is in, or the one it is remembered in.
@@ -1314,6 +1320,8 @@ pub struct Controller {
     split_share: u16,
     /// The handle between the two pages, made on first use.
     split_grip: Option<(BrowserView, Option<OverlayController>)>,
+    /// The bars above the two pages.
+    split_heads: [split_ui::SplitHead; 2],
     /// The page of the split view that is collapsed, so the other fills it.
     split_folded: Option<TabId>,
     /// The first page's size when a drag of the handle began.
@@ -1436,10 +1444,15 @@ pub fn is_local_url(url: &str) -> bool {
 }
 
 /// The pages panel: one page, or two in split view, side by side or stacked.
-fn pages_layout(stacked: bool) -> BoxLayoutSettings {
+/// `head` is the room above each page for its bar.
+fn pages_layout(stacked: bool, head: c_int) -> BoxLayoutSettings {
     BoxLayoutSettings {
         horizontal: (!stacked) as c_int,
-        between_child_spacing: GAP,
+        inside_border_insets: Insets {
+            top: head,
+            ..Default::default()
+        },
+        between_child_spacing: if stacked { GAP + head } else { GAP },
         cross_axis_alignment: AxisAlignment::STRETCH,
         default_flex: 1,
         ..Default::default()
@@ -1541,7 +1554,7 @@ impl Controller {
         let start = views::create_browser_view(Role::Start, START_PAGE_URL, background);
         let content = panel_create(None).expect("failed to create content panel");
         let pages = panel_create(None).expect("failed to create pages panel");
-        pages.set_to_box_layout(Some(&pages_layout(false)));
+        pages.set_to_box_layout(Some(&pages_layout(false, 0)));
         // Hidden views take no room in the pages panel's box layout.
         start.set_visible(0);
         pages.add_child_view(Some(&mut View::from(&start)));
@@ -1567,6 +1580,7 @@ impl Controller {
             split_stacked: false,
             split_share: crate::model::EVEN_SHARE,
             split_grip: None,
+            split_heads: Default::default(),
             split_folded: None,
             split_drag_start: None,
             split_drag_past: None,
@@ -1820,6 +1834,7 @@ impl Controller {
             }
             Cmd::Fullscreen(_, fullscreen) => {
                 self.fullscreen = fullscreen;
+                self.layout_pages();
                 if let Some(window) = &self.window {
                     window.set_fullscreen(fullscreen as c_int);
                 }
@@ -2114,7 +2129,11 @@ impl Controller {
     fn handle_ui(&mut self, cmd: UiCmd) {
         match cmd {
             UiCmd::Ready { from } => {
+                #[cfg(target_os = "macos")]
+                self.hide_overlays_from_capture();
                 match from.as_str() {
+                    "splithead0" => self.split_head_ready(0),
+                    "splithead1" => self.split_head_ready(1),
                     "sidebar" => {
                         self.sidebar_ready = true;
                         self.push_google();
@@ -2217,6 +2236,7 @@ impl Controller {
             UiCmd::SidebarGrip { phase, dx } => self.drag_sidebar(&phase, dx),
             UiCmd::SplitGrip { phase, dx, dy } => self.drag_split(&phase, dx, dy),
             UiCmd::FoldSplit { id } => self.toggle_fold(id),
+            UiCmd::LeaveSplit { id } => self.leave_split(id),
             UiCmd::Unsplit { id } => self.unsplit(id),
             UiCmd::TabDrag { id } => {
                 self.tab_drag = id;
@@ -2792,6 +2812,7 @@ impl Controller {
                     self.toggle_fold(id);
                 }
             }
+            Action::SwapSplit => self.swap_split(),
             Action::ToggleSplitDirection => {
                 self.split_stacked = !self.split_stacked;
                 if self.split.is_some() {
@@ -3378,6 +3399,7 @@ impl Controller {
         self.sync_guards();
         self.layout_pages();
         self.make_split_grip();
+        self.make_split_heads();
         for (id, live) in &self.live {
             let covered = self.guards.contains_key(id);
             live.view
@@ -3423,7 +3445,7 @@ impl Controller {
     fn layout_pages(&self) {
         let layout = self
             .pages
-            .set_to_box_layout(Some(&pages_layout(self.split_stacked)));
+            .set_to_box_layout(Some(&pages_layout(self.split_stacked, self.head_height())));
         if let (Some(layout), Some((first, second))) = (layout, self.split) {
             let share = self.split_share.clamp(1, 999) as c_int;
             for (id, flex) in [(first, share), (second, 1000 - share)] {
@@ -3474,19 +3496,20 @@ impl Controller {
         let (content, pages) = (self.content.bounds(), self.pages.bounds());
         let (a, b) = (first.bounds(), second.bounds());
         let (x, y) = (content.x + pages.x, content.y + pages.y);
+        let head = self.head_height();
         let bounds = if self.split_stacked {
             Rect {
                 x: x + a.x,
                 y: y + a.y + a.height,
                 width: a.width,
-                height: b.y - a.y - a.height,
+                height: b.y - head - a.y - a.height,
             }
         } else {
             Rect {
                 x: x + a.x + a.width,
-                y: y + a.y,
+                y: y + a.y - head,
                 width: b.x - a.x - a.width,
-                height: a.height,
+                height: a.height + head,
             }
         };
         if bounds.width <= 0 || bounds.height <= 0 {
@@ -3556,7 +3579,11 @@ impl Controller {
         };
         let pages = self.pages.bounds();
         let (size, total, delta) = if self.split_stacked {
-            (first.bounds().height, pages.height - GAP, dy)
+            (
+                first.bounds().height,
+                pages.height - GAP - 2 * self.head_height(),
+                dy,
+            )
         } else {
             (first.bounds().width, pages.width - GAP, dx)
         };
@@ -3605,6 +3632,7 @@ impl Controller {
         if let Some(window) = &self.window {
             let content = self.content.bounds();
             let area = self.pages.bounds();
+            let head = self.head_height();
             let offset = |b: Rect, x: c_int, y: c_int| Rect {
                 x: x + b.x,
                 y: y + b.y,
@@ -3616,7 +3644,10 @@ impl Controller {
                 .iter()
                 .filter_map(|id| Some((self.pane(*id)?, self.session.tab(*id)?)))
                 .map(|(view, tab)| {
-                    let rect = offset(view.bounds(), content.x + area.x, content.y + area.y);
+                    let mut rect = offset(view.bounds(), content.x + area.x, content.y + area.y);
+                    // Its bar and the page are one.
+                    rect.y -= head;
+                    rect.height += head;
                     (rect, is_local_url(&tab.url))
                 })
                 .collect();
@@ -4781,6 +4812,8 @@ impl Controller {
         if let Some(window) = &self.window {
             crate::mac::set_capture_hidden(window, self.session.space().private);
         }
+        #[cfg(target_os = "macos")]
+        self.hide_overlays_from_capture();
         let color = self.background();
         if let Some(window) = &self.window {
             window.set_background_color(color);
@@ -5035,6 +5068,7 @@ impl Controller {
     /// tab's docked DevTools, or hides it.
     fn place_splitter(&self) {
         self.place_split_grip();
+        self.place_split_heads();
         let Some((_, Some(overlay))) = &self.splitter else {
             return;
         };
@@ -5088,9 +5122,23 @@ impl Controller {
         let area = self.content.bounds();
         let bounds = if mode == PaletteMode::Find {
             let width = 380.min(area.width - 2 * GAP);
+            // In split view, over the page it searches.
+            let page = self
+                .session
+                .active_tab()
+                .filter(|_| self.split.is_some())
+                .and_then(|id| self.pane(id))
+                .map(|view| view.bounds());
+            let pages = self.pages.bounds();
+            let (right, top) = page.map_or((area.x + area.width - GAP, area.y + GAP), |page| {
+                (
+                    area.x + pages.x + page.x + page.width,
+                    area.y + pages.y + page.y,
+                )
+            });
             Rect {
-                x: area.x + area.width - width - 2 * GAP,
-                y: area.y + 2 * GAP,
+                x: (right - width - GAP).max(area.x),
+                y: top + GAP,
                 width,
                 height: self.palette_height,
             }
@@ -5198,6 +5246,7 @@ impl Controller {
         self.push_page_hue();
         self.push_ask();
         self.place_ask();
+        self.push_split_heads();
     }
 
     fn tab_json(&self, tab: &crate::model::Tab) -> Value {
@@ -5629,6 +5678,7 @@ mod extensions_ui;
 mod google_ui;
 mod network_ui;
 mod passwords_ui;
+mod split_ui;
 mod task_ui;
 mod usage_ui;
 mod viewer_ui;

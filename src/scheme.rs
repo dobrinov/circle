@@ -124,6 +124,16 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         "text/javascript",
         include_bytes!("../ui/splitdrop.js"),
     ),
+    (
+        "/splithead.html",
+        "text/html",
+        include_bytes!("../ui/splithead.html"),
+    ),
+    (
+        "/splithead.js",
+        "text/javascript",
+        include_bytes!("../ui/splithead.js"),
+    ),
     ("/ask.html", "text/html", include_bytes!("../ui/ask.html")),
     ("/ask.js", "text/javascript", include_bytes!("../ui/ask.js")),
     (

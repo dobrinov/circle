@@ -36,6 +36,8 @@ pub enum Role {
     Autofill,
     /// The card for dropping a dragged tab into split view.
     SplitDrop,
+    /// The bar above a page in split view.
+    SplitHead,
     /// The card on Chrome Web Store pages that adds extensions to Circle.
     ExtCard,
     /// The card over a page that asks for a permission.
@@ -440,6 +442,7 @@ wrap_life_span_handler! {
                     | Role::Splitter
                     | Role::Autofill
                     | Role::SplitDrop
+                    | Role::SplitHead
                     | Role::ExtCard
                     | Role::Ask
                     | Role::Network
@@ -559,6 +562,7 @@ wrap_request_handler! {
                     | Role::Splitter
                     | Role::Autofill
                     | Role::SplitDrop
+                    | Role::SplitHead
                     | Role::ExtCard
                     | Role::Ask
                     | Role::Network

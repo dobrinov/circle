@@ -30,6 +30,7 @@ Written in Rust on top of Chromium via the
 - **Split view** (`⌘⇧=` or right-click → *Open in Split View*), side by side
   or stacked (`⌘⇧-`, or *Open in Split View Below*). Two pinned tabs in split
   view stay a pair: opening either one opens both, until you separate them.
+  Each page has a bar to swap the sides, show only that page or close that side.
   Drag the gap between the pages to resize them. `⌘⇧\` collapses the side
   you're not on, and brings it back; so does dragging the gap to the edge, and
   clicking the handle that stays there

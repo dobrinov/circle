@@ -157,8 +157,39 @@ pub fn set_capture_hidden(window: &cef::Window, hidden: bool) {
     }
 }
 
+/// The same for a window over the main one, such as the command bar or the
+/// sidebar peeking out: they are windows of their own to macOS.
+pub fn set_overlay_capture_hidden(browser: &cef::Browser, hidden: bool) {
+    use cef::{ImplBrowser, ImplBrowserHost};
+    let window = browser
+        .host()
+        .and_then(|h| ns_view(h.window_handle().cast()))
+        .and_then(|view| view.window());
+    if let Some(window) = window {
+        window.setSharingType(if hidden {
+            NSWindowSharingType::None
+        } else {
+            NSWindowSharingType::ReadOnly
+        });
+    }
+}
+
 pub fn set_traffic_lights_hidden(hidden: bool) {
     TITLEBAR.with(|t| set_lights_hidden(&mut t.borrow_mut(), hidden));
+}
+
+/// The same for the top corners only.
+pub fn round_browser_window_top(browser: &cef::Browser, radius: f64) {
+    use cef::{ImplBrowser, ImplBrowserHost};
+    if let Some(view) = browser
+        .host()
+        .and_then(|h| ns_view(h.window_handle().cast()))
+    {
+        view.setWantsLayer(true);
+        // Which end of the layer is up depends on the view it belongs to.
+        let flipped = view.layer().is_some_and(|l| l.contentsAreFlipped());
+        round_view(view, radius, if flipped { 1 | 2 } else { 4 | 8 });
+    }
 }
 
 /// CACornerMask bits for the left-hand corners, and for all four.

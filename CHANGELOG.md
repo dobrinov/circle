@@ -23,9 +23,12 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - A dot marks tabs whose page has a question for you.
 - The card under the padlock shows what the site may use, with a button to make it ask
   again, and the page's size. Pages without a secure connection have it too.
+- In split view, each page has a bar with its title and buttons to swap the sides,
+  show only that page, or close that side. A line marks the page you're on.
 
 ### Changed
 
+- Find in page opens over the page it searches in split view.
 - The sidebar shows one notice at a time, the one that needs you first, with the
   others one click away.
 - Permission questions appear on the page that asks, not in the sidebar. They no
@@ -42,6 +45,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - Forgetting a site's permissions in Settings only cleared Circle's list: the site
   kept its access to notifications, your location and the clipboard. Now it has to ask again.
 - History, code reviews and bug reports use your space's color.
+- On macOS, the command bar and the sidebar over the page now stay out of screen
+  recordings and screen sharing in fap mode, like the rest of the window.
 - Links in "What's new" showed as raw text.
 
 ## [0.7.0] - 2026-12-30

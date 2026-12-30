@@ -48,6 +48,7 @@
     { name: () => (state?.split ? "Close Split View" : "Split View"), run: () => circle.action(state?.split ? "unsplit" : "toggle_split"), page: true, keys: "mod+shift+=", also: "side by side" },
     { name: () => (state?.split ? "Split View: Collapse or Bring Back the Other Side" : ""), run: act("fold_split"), page: true, keys: "mod+shift+\\" },
     { name: () => (state?.split ? "Split View: Side by Side or Stacked" : ""), run: act("toggle_split_direction"), page: true, keys: "mod+shift+-" },
+    { name: () => (state?.split ? "Split View: Swap Sides" : ""), run: act("swap_split"), page: true },
     { name: "Copy the Address", run: act("copy_url"), page: true, keys: "mod+shift+C", also: "url link" },
     { name: "Find on the Page", run: act({ open_palette: "find" }), page: true, keys: "mod+F", also: "search in" },
     { name: "Duplicate Tab", run: act("duplicate_tab"), page: true, keys: "mod+shift+D" },
