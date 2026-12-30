@@ -5452,6 +5452,11 @@ pub fn agent_brings_review(id: &str) {
     });
 }
 
+/// The person answered a review.
+pub fn review_ended() {
+    with_controller(|c| c.changed());
+}
+
 /// Whether a review is still in a tab.
 pub fn review_is_open(id: &str) -> bool {
     with_controller(|c| c.review_tab(id).is_some()).unwrap_or(true)

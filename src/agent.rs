@@ -225,6 +225,8 @@ fn review_answer(id: &str) -> Result<Value, String> {
     let mut beat = 0;
     loop {
         if let Some(answer) = review::answer(id)? {
+            // The sidebar said that it was waiting.
+            let _ = call_on_ui(controller::review_ended);
             return Ok(answer);
         }
         let tab = id.to_owned();
