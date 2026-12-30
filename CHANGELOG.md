@@ -9,6 +9,14 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Added
 
+- JSON and Markdown files open formatted, from the web and from your computer.
+  JSON shows as a tree or, for lists, a table you can sort; Markdown as a page with an
+  outline, or side by side with its source. Both have search (⌘F) and a Raw
+  view of the file as it is. You can turn it off in Settings.
+- Put an agent on hold (**Hold** in the sidebar, or the command bar) to do
+  something yourself, for as long as you need. When you press Continue, it hears what
+  you did in its tabs, checks those pages and goes on from there. Before, it gave up
+  after half a minute.
 - [Tweak](https://dobrinov.github.io/tools/tweak/) comes with Circle: point at
   anything on a page and ask Claude Code about it, or have it changed (⌥⇧C, or
   the puzzle button). It works together with the Tweak app, which also sees

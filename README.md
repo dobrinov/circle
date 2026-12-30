@@ -24,6 +24,9 @@ Written in Rust on top of Chromium via the
 - **Today tabs** that archive themselves after 12 idle hours (configurable)
 - **Command bar** (`⌘T`, `⌘L`): search, open URLs, jump to open tabs, reopen
   recently closed tabs and run commands
+- **JSON and Markdown files** open formatted: JSON as a tree or a sortable table,
+  Markdown as a page with an outline or beside its source, both with search
+  (`⌘F`) and the file as it is under *Raw*. Off in Settings, if you'd rather
 - **Split view** (`⌘⇧=` or right-click → *Open in Split View*), side by side
   or stacked (`⌘⇧-`, or *Open in Split View Below*). Two pinned tabs in split
   view stay a pair: opening either one opens both, until you separate them.
@@ -114,7 +117,7 @@ To let an agent you started yourself use Circle:
 
 1. In Circle, open the command bar (`⌘T`) and run **Allow Agent Control**.
    While an agent is acting, the sidebar shows **Agent in control** with
-   **Pause** and **Stop** buttons.
+   **Hold** and **Stop** buttons.
 2. Register the bundled MCP server with your agent, e.g. Claude Code:
 
    ```sh
@@ -131,6 +134,12 @@ captcha or correct a field, it waits until you're done, hears what you did and
 goes on from there. If you're in another tab, you both work at the same
 time: it stays in its own, marked in the sidebar, without bringing it to the front. It is told which fields and buttons you used on its
 page, but not what you typed, nor what you do elsewhere.
+
+To do something yourself first, press **Hold** (or run *Put the Agent on Hold* from
+the command bar) and take as long as you need. With **Continue**, the agent
+hears what you did in its tabs, which pages changed and which tabs you opened or closed
+there, looks at them and goes on from that. Claude Code waits by itself; other agents
+may stop meanwhile, and hear it when you ask them to go on.
 
 Tools: `circle_tabs`, `circle_open`, `circle_navigate`, `circle_activate`,
 `circle_close`, `circle_back`/`forward`/`reload`, `circle_read`,

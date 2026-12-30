@@ -35,6 +35,11 @@
 
   const COMMANDS = [
     ["Give an Agent a Task…", () => circle.action("give_task")],
+    [
+      // Only while there is one.
+      () => (!state?.agent?.enabled || !state.agent.active ? "" : state.agent.state === "paused" ? "Let the Agent Continue" : "Put the Agent on Hold"),
+      () => circle.action(state?.agent?.state === "paused" ? "continue_agent" : "pause_agent"),
+    ],
     ["New Space", () => circle.send({ cmd: "new_space" })],
     ["Toggle Sidebar", () => circle.action("toggle_sidebar")],
     [() => (state?.split ? "Separate Split View" : "Split View"), () => circle.action(state?.split ? "unsplit" : "toggle_split")],
@@ -369,7 +374,7 @@
       ? [
           ...COMMANDS.map(([name, run]) => [typeof name === "function" ? name() : name, run]),
           ...state.spaces.map((s) => [`Go to Space: ${s.name}`, () => circle.send({ cmd: "switch_space", id: s.id })]),
-        ].filter(([name]) => circle.matches(query, name))
+        ].filter(([name]) => name && circle.matches(query, name))
       : [];
     if (commands.length) out.push({ group: "Commands" });
     for (const [name, run] of commands.slice(0, 5)) out.push({ glyph: GLYPHS.cmd, title: name, hint: "Run", run: () => (close(), run()) });

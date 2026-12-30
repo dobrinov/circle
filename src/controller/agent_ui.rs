@@ -30,10 +30,12 @@ fn pointer_js() -> String {
 pub const WATCH_CALL: &str = "circleWatch";
 /// With no request for this long, the agent has finished what it was doing.
 const FINISHED: Duration = Duration::from_secs(5 * 60);
+/// How long after a hold the agent still hears of it.
+const HOLD_IS_NEWS: Duration = Duration::from_secs(60 * 60);
 /// Someone who touched the computer this recently is using what they see.
 const AT_IT_SECS: u64 = 30;
 /// More than this and the agent had better look for itself.
-const MOST_NEWS: usize = 12;
+const MOST_NEWS: usize = 30;
 
 /// Something the person did in the agent's tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +154,51 @@ fn report(news: &[News]) -> Value {
     json!({ "doing": doing, "did": did, "note": note })
 }
 
+/// What the agent hears after having been on hold: for each of its tabs
+/// something happened in, what the person did and where the page went.
+fn held(
+    before: &HashMap<TabId, String>,
+    now: &HashMap<TabId, String>,
+    mut did: HashMap<TabId, Vec<String>>,
+) -> Value {
+    let mut tabs: Vec<TabId> = now.keys().copied().collect();
+    tabs.sort_unstable();
+    let mut changed: Vec<Value> = tabs
+        .into_iter()
+        .filter_map(|tab| {
+            let did = did.remove(&tab).unwrap_or_default();
+            let (was, is) = (before.get(&tab), &now[&tab]);
+            if did.is_empty() && was == Some(is) {
+                return None;
+            }
+            let mut entry = json!({ "tab": tab, "did": did, "url": is });
+            match was {
+                None => entry["opened"] = json!(true),
+                Some(was) if was != is => entry["url_before"] = json!(was),
+                Some(_) => {}
+            }
+            Some(entry)
+        })
+        .collect();
+    let mut closed: Vec<TabId> = before
+        .keys()
+        .filter(|tab| !now.contains_key(tab))
+        .copied()
+        .collect();
+    closed.sort_unstable();
+    changed.extend(
+        closed
+            .iter()
+            .map(|tab| json!({ "tab": tab, "closed": true })),
+    );
+    let note = if changed.is_empty() {
+        "The user had you on hold and now lets you go on. They did nothing in your tabs. Go on where you were, starting with a new snapshot: pages may have changed by themselves."
+    } else {
+        "The user had you on hold to do something themselves, and now lets you go on. `tabs` says what they did in yours. Before you act, look at those pages (snapshot, read) to see what it came to. Keep what they did, don't undo or repeat it, and change your plan if it calls for that; if you can't tell what they want now, ask."
+    };
+    json!({ "doing": "held", "tabs": changed, "note": note })
+}
+
 /// The person and the agent, while one is at work.
 #[derive(Default)]
 pub(super) struct AgentCompany {
@@ -163,8 +210,12 @@ pub(super) struct AgentCompany {
     away: bool,
     /// The agent was told so.
     away_told: bool,
-    /// Paused by the person.
+    /// Put on hold by the person.
     paused: bool,
+    /// The agent's tabs when that began, and their addresses.
+    before_hold: HashMap<TabId, String>,
+    /// What they did until they let it go on, for the agent to hear once.
+    after_hold: Option<(Instant, Value)>,
     tabs: HashMap<TabId, Company>,
     /// Tabs of the agent's that the person closed.
     closed: std::collections::HashSet<TabId>,
@@ -187,18 +238,28 @@ pub enum Turn {
 
 impl Controller {
     fn agent_at_work(&self) -> bool {
-        self.agents_allowed() && self.company.asked.is_some_and(|t| t.elapsed() < FINISHED)
+        self.agents_allowed()
+            && (self.company.paused || self.company.asked.is_some_and(|t| t.elapsed() < FINISHED))
     }
 
     /// The agent asked for something.
     pub(super) fn agent_asked(&mut self) {
         if !self.agent_at_work() {
             // A new piece of work: what happened before is no news.
-            let paused = self.company.paused;
+            // Except on hold: people may take their time to say "go on".
+            let held = self.company.after_hold.take();
             self.agent_left();
-            self.company.paused = paused;
+            self.company.after_hold = held.filter(|(when, _)| when.elapsed() < HOLD_IS_NEWS);
         }
         self.company.asked = Some(Instant::now());
+    }
+
+    /// Has the sidebar show the agent for a little while.
+    pub(super) fn agent_shows(&mut self) {
+        const SHOW_FOR: Duration = Duration::from_secs(20);
+        self.agent_active_until = Some(Instant::now() + SHOW_FOR);
+        self.ui_dirty = true;
+        schedule(Timer::AgentIdle, SHOW_FOR.as_millis() as i64 + 500);
     }
 
     /// Forgets everything about an agent that is gone.
@@ -451,6 +512,13 @@ impl Controller {
     }
 
     pub(super) fn pause_agent(&mut self, paused: bool) {
+        if paused && !self.company.paused {
+            self.company.before_hold = self.agent_pages();
+        } else if !paused && self.company.paused {
+            self.company.after_hold = Some((Instant::now(), self.hold_report()));
+            // The agent is back any moment, if it's still there.
+            self.agent_shows();
+        }
         self.company.paused = paused;
         agent::set_paused(paused);
         if !paused {
@@ -461,6 +529,27 @@ impl Controller {
         }
         self.pointer_mood();
         self.ui_dirty = true;
+    }
+
+    /// The tabs agents have to do with, and what's open in them.
+    fn agent_pages(&self) -> HashMap<TabId, String> {
+        self.automated
+            .iter()
+            .filter(|tab| !self.session.is_private_tab(**tab))
+            .filter_map(|tab| Some((*tab, self.session.tab(*tab)?.url.clone())))
+            .collect()
+    }
+
+    /// What the person did in the agent's tabs while it was on hold.
+    fn hold_report(&mut self) -> Value {
+        let before = std::mem::take(&mut self.company.before_hold);
+        let now = self.agent_pages();
+        let mut did: HashMap<TabId, Vec<String>> = HashMap::new();
+        for (tab, company) in &mut self.company.tabs {
+            let news = std::mem::take(&mut company.news);
+            did.insert(*tab, news.iter().map(News::text).collect());
+        }
+        held(&before, &now, did)
     }
 
     /// Has the pointer do something in a tab that shows, and says whether it
@@ -626,17 +715,27 @@ pub fn agent_tab_loads(tab: TabId) -> bool {
     with_controller(|c| c.live.get(&tab).is_some_and(|l| l.loading)).unwrap_or(false)
 }
 
-pub fn agent_turn(tab: TabId) -> Turn {
+///
+/// Without a tab, it's about being on hold only.
+pub fn agent_turn(tab: Option<TabId>) -> Turn {
     with_controller(|c| {
         if c.company.paused {
             Turn::Paused
-        } else if c.company.tabs.get(&tab).is_some_and(Company::is_busy) {
+        } else if tab
+            .and_then(|tab| c.company.tabs.get(&tab))
+            .is_some_and(Company::is_busy)
+        {
             Turn::Person
         } else {
             Turn::Agent
         }
     })
     .unwrap_or(Turn::Agent)
+}
+
+/// What the person did while the agent was on hold, once.
+pub fn agent_was_held() -> Option<Value> {
+    with_controller(|c| Some(c.company.after_hold.take()?.1)).flatten()
 }
 
 /// What the person did in a tab since the agent last heard, once.
@@ -708,6 +807,37 @@ mod tests {
     }
 
     #[test]
+    fn after_a_hold_says_what_changed() {
+        let page = |url: &str| url.to_owned();
+        let before = HashMap::from([
+            (1, page("a")),
+            (2, page("b")),
+            (3, page("c")),
+            (4, page("d")),
+        ]);
+        let now = HashMap::from([
+            (1, page("a")),
+            (2, page("b2")),
+            (3, page("c")),
+            (5, page("e")),
+        ]);
+        let did = HashMap::from([(3, vec![page("typed in “Email”")]), (4, vec![page("gone")])]);
+        let report = held(&before, &now, did);
+        assert_eq!(
+            report["tabs"],
+            json!([
+                { "tab": 2, "did": [], "url": "b2", "url_before": "b" },
+                { "tab": 3, "did": ["typed in “Email”"], "url": "c" },
+                { "tab": 5, "did": [], "url": "e", "opened": true },
+                { "tab": 4, "closed": true },
+            ])
+        );
+        let quiet = held(&now, &now, HashMap::new());
+        assert_eq!(quiet["tabs"], json!([]));
+        assert_ne!(quiet["note"], report["note"]);
+    }
+
+    #[test]
     fn looking_around_is_no_news() {
         for kind in ["look", "focus"] {
             let (time, deed) = read(kind, false).unwrap();
@@ -720,10 +850,10 @@ mod tests {
     #[test]
     fn keeps_the_latest_news() {
         let mut company = Company::default();
-        for i in 0..20 {
+        for i in 0..40 {
             company.add(news(Deed::Clicked, &i.to_string(), "x"));
         }
         assert_eq!(company.news.len(), MOST_NEWS);
-        assert_eq!(company.news.last().unwrap().id, "19");
+        assert_eq!(company.news.last().unwrap().id, "39");
     }
 }

@@ -231,6 +231,8 @@ fn command(program: &Path, job: &Job, config: &Path) -> Command {
     // Set when Circle itself was started by an agent.
     command
         .env_remove("CLAUDECODE")
+        // A call waits while the person has the agent on hold (a day).
+        .env("MCP_TOOL_TIMEOUT", "86400000")
         .env_remove("CLAUDE_CODE_ENTRYPOINT")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

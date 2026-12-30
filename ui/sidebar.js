@@ -276,13 +276,14 @@
       here: ["Agent in control", ""],
       waiting: ["Agent waits for you", "Go ahead, it goes on when you're done"],
       elsewhere: ["Agent at work", agent.tab ? `In “${agent.tab}”` : ""],
-      paused: ["Agent paused", ""],
+      paused: ["Agent on hold", "Continue when you're done"],
     }[agent.state] || ["Agent in control", ""];
+    const hold = '<button data-agent="pause_agent" title="Do something yourself first: the agent waits until you press Continue">Hold</button>';
     const agentButtons = {
-      waiting: '<button data-agent="continue_agent" title="You\'re done: let the agent go on">Continue</button>',
-      elsewhere: '<button data-agent="show_agent_tab" title="Go to the agent\'s tab">Show</button><button data-agent="pause_agent" title="Keep the agent from doing anything for now">Pause</button>',
-      paused: '<button data-agent="continue_agent">Continue</button>',
-    }[agent.state] || '<button data-agent="pause_agent" title="Keep the agent from doing anything for now">Pause</button>';
+      waiting: `<button data-agent="continue_agent" title="You're done: let the agent go on">Continue</button>${hold}`,
+      elsewhere: '<button data-agent="show_agent_tab" title="Go to the agent\'s tab">Show</button>' + hold,
+      paused: '<button data-agent="continue_agent" title="Let the agent go on, and hear what you did in its tabs">Continue</button>',
+    }[agent.state] || hold;
     if (agent.task && (agent.state === "here" || agent.state === "elsewhere")) {
       [says[0], says[1]] = [agent.task.title, agent.task.step];
     }
