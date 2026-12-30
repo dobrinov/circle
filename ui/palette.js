@@ -1,4 +1,4 @@
-// The command bar: Spotlight (⌘K), new tab (⌘T), edit address (⌘L), and
+// The command bar (⌘K or ⌘T), which also edits the address (⌘L), and
 // the find bar (⌘F). All but the find bar sit over a blurred snapshot of the
 // page (circle.backdrop), with the best match shown large.
 (() => {
@@ -33,58 +33,85 @@
   const looksLikeUrl = (text) =>
     /^[a-z][a-z0-9+.-]*:/i.test(text) || (!/\s/.test(text) && /^[^/]+\.[a-z]{2,}(?::\d+)?(\/.*)?$/i.test(text)) || /^localhost(:\d+)?/.test(text);
 
+  // What the bar can do. `page`: about the page on screen. `keys`: its
+  // shortcut ("mod" is ⌘ or Ctrl). `also`: other words for it. `careful`: it
+  // closes or erases something, so it is never what Enter does by itself.
+  const act = (action) => () => circle.action(action);
+  const privateOpen = () => state?.spaces?.some((s) => s.private);
   const COMMANDS = [
-    ["Give an Agent a Task…", () => circle.action("give_task")],
-    [
+    { name: "Give an Agent a Task…", run: act("give_task"), page: true, keys: "mod+J", also: "ai claude" },
+    {
       // Only while there is one.
-      () => (!state?.agent?.enabled || !state.agent.active ? "" : state.agent.state === "paused" ? "Let the Agent Continue" : "Put the Agent on Hold"),
-      () => circle.action(state?.agent?.state === "paused" ? "continue_agent" : "pause_agent"),
-    ],
-    ["New Space", () => circle.send({ cmd: "new_space" })],
-    ["Toggle Sidebar", () => circle.action("toggle_sidebar")],
-    [() => (state?.split ? "Separate Split View" : "Split View"), () => circle.action(state?.split ? "unsplit" : "toggle_split")],
-    ["Duplicate Tab", () => circle.action("duplicate_tab")],
-    ["Split View: Collapse or Bring Back the Other Side", () => circle.action("fold_split")],
-    ["Split View: Switch Direction (Side by Side / Stacked)", () => circle.action("toggle_split_direction")],
-    ["Pin or Unpin Tab", () => circle.action("toggle_pin")],
-    ["Copy URL", () => circle.action("copy_url")],
-    ["Close Tab", () => circle.action("close_tab")],
-    ["Reopen Closed Tab", () => circle.action("reopen_closed")],
-    ["Clear Today's Tabs", () => circle.action("clear_today")],
-    [() => (state?.undo ? `Undo: ${state.undo.text}` : ""), () => circle.action("undo")],
-    ["Find in Page", () => circle.action({ open_palette: "find" })],
-    ["Reload", () => circle.action("reload")],
-    ["Hard Reload", () => circle.action("reload_hard")],
-    ["Zoom In", () => circle.action({ zoom: 1 })],
-    ["Zoom Out", () => circle.action({ zoom: -1 })],
-    ["Actual Size", () => circle.action({ zoom: 0 })],
-    ["Developer Tools", () => circle.action("dev_tools")],
-    ["Network", () => circle.action("network")],
-    ["View Page Source", () => circle.action("view_source")],
-    [() => (state?.recording ? "Stop Recording" : "Record This Tab…"), () => circle.action(state?.recording ? "stop_recording" : { record: "video" })],
-    ["Record This Tab as a GIF…", () => circle.action({ record: "gif" })],
-    [() => (state?.spaces?.some((s) => s.private) ? "Go to Fap Mode" : "Fap Mode (private browsing)"), () => circle.action("private_space")],
-    [() => (state?.spaces?.some((s) => s.private) ? "End Fap Mode" : ""), () => circle.action("end_private")],
-    ["Settings", () => circle.action("show_settings")],
-    ["Extensions", () => circle.action("show_extensions")],
-    ["Check for Updates", () => circle.action("show_updates")],
-    ["What's New in Circle", () => circle.action("show_whats_new")],
-    [() => (state?.bug_report ? "Finish Bug Report" : "Report a Bug"), () => (state?.bug_report ? circle.send({ cmd: "bug_report_stop" }) : circle.action("report_bug"))],
-    ["Stats & Focus: Where Your Time Goes, Off-Limits Hours", () => circle.action("show_stats")],
-    ["History", () => circle.action("show_history")],
-    ["Appearance: Dark", () => circle.action({ appearance: "dark" })],
-    ["Appearance: Light", () => circle.action({ appearance: "light" })],
-    ["Appearance: Match System", () => circle.action({ appearance: "system" })],
-    ["Clear Browsing Data…", () => circle.action("clear_browsing_data")],
-    ["Developer Tools: Dock to Right", () => circle.action({ dock_dev_tools: "right" })],
-    ["Developer Tools: Dock to Bottom", () => circle.action({ dock_dev_tools: "bottom" })],
-    ["Developer Tools: Open in Separate Window", () => circle.action({ dock_dev_tools: "window" })],
-    [() => (state?.agent?.enabled ? "Turn Off Agent Control" : "Allow Agent Control"), () => circle.action("toggle_agent_access")],
-    ["Next Space", () => circle.action("next_space")],
-    ["Previous Space", () => circle.action("prev_space")],
-    ["Toggle Full Screen", () => circle.action("fullscreen")],
-    ["Quit Circle", () => circle.action("quit")],
+      name: () => (!state?.agent?.enabled || !state.agent.active ? "" : state.agent.state === "paused" ? "Let the Agent Continue" : "Put the Agent on Hold"),
+      run: () => circle.action(state?.agent?.state === "paused" ? "continue_agent" : "pause_agent"),
+    },
+    { name: () => (state?.split ? "Close Split View" : "Split View"), run: () => circle.action(state?.split ? "unsplit" : "toggle_split"), page: true, keys: "mod+shift+=", also: "side by side" },
+    { name: () => (state?.split ? "Split View: Collapse or Bring Back the Other Side" : ""), run: act("fold_split"), page: true, keys: "mod+shift+\\" },
+    { name: () => (state?.split ? "Split View: Side by Side or Stacked" : ""), run: act("toggle_split_direction"), page: true, keys: "mod+shift+-" },
+    { name: "Copy the Address", run: act("copy_url"), page: true, keys: "mod+shift+C", also: "url link" },
+    { name: "Find on the Page", run: act({ open_palette: "find" }), page: true, keys: "mod+F", also: "search in" },
+    { name: "Duplicate Tab", run: act("duplicate_tab"), page: true, keys: "mod+shift+D" },
+    { name: "Pin or Unpin Tab", run: act("toggle_pin"), page: true, keys: "mod+D", also: "bookmark" },
+    { name: "Reload", run: act("reload"), page: true, keys: "mod+R", also: "refresh" },
+    { name: "Reload Without the Cache", run: act("reload_hard"), page: true, keys: "mod+shift+R", also: "hard reload refresh" },
+    { name: "Bigger Page", run: act({ zoom: 1 }), page: true, keys: "mod+=", also: "zoom in text size" },
+    { name: "Smaller Page", run: act({ zoom: -1 }), page: true, keys: "mod+-", also: "zoom out text size" },
+    { name: "Actual Size", run: act({ zoom: 0 }), page: true, keys: "mod+0", also: "zoom reset 100%" },
+    { name: () => (state?.recording ? "Stop Recording" : "Record This Tab…"), run: () => circle.action(state?.recording ? "stop_recording" : { record: "video" }), page: true, keys: "mod+alt+R", also: "video screen" },
+    { name: "Record This Tab as a GIF…", run: act({ record: "gif" }), page: true, keys: "mod+alt+shift+R" },
+    { name: "Developer Tools", run: act("dev_tools"), page: true, keys: "mod+alt+I", also: "inspect console" },
+    { name: "Network", run: act("network"), page: true, also: "requests" },
+    { name: "View Page Source", run: act("view_source"), page: true, keys: "mod+alt+U", also: "html" },
+    { name: "Close Tab", run: act("close_tab"), page: true, keys: "mod+W", careful: true },
+    { name: "Reopen Closed Tab", run: act("reopen_closed"), keys: "mod+shift+T" },
+    { name: () => (state?.undo ? `Undo: ${state.undo.text}` : ""), run: act("undo") },
+    { name: "Clear Today's Tabs", run: act("clear_today"), careful: true, also: "close all" },
+    { name: "New Space", run: () => circle.send({ cmd: "new_space" }) },
+    { name: "Next Space", run: act("next_space") },
+    { name: "Previous Space", run: act("prev_space") },
+    { name: () => (privateOpen() ? "Go to Fap Mode" : "Fap Mode (private browsing)"), run: act("private_space"), keys: "mod+shift+N", also: "incognito" },
+    { name: () => (privateOpen() ? "End Fap Mode" : ""), run: act("end_private"), keys: "mod+shift+.", careful: true },
+    { name: "Show or Hide the Sidebar", run: act("toggle_sidebar"), keys: "mod+S", also: "toggle" },
+    { name: "Settings", run: act("show_settings"), keys: "mod+,", also: "preferences options" },
+    { name: "History", run: act("show_history") },
+    { name: "Extensions", run: act("show_extensions"), also: "add-ons plugins" },
+    { name: "Stats & Focus: Where Your Time Goes, Off-Limits Hours", run: act("show_stats") },
+    { name: () => (state?.agent?.enabled ? "Stop Letting AI Agents Use Circle" : "Let AI Agents Use Circle"), run: act("toggle_agent_access"), also: "allow agent control turn off" },
+    { name: "Clear Browsing Data…", run: act("clear_browsing_data"), keys: "mod+shift+⌫", also: "delete cookies cache history" },
+    { name: "Appearance: Dark", run: act({ appearance: "dark" }), also: "theme mode" },
+    { name: "Appearance: Light", run: act({ appearance: "light" }), also: "theme mode" },
+    { name: "Appearance: Match System", run: act({ appearance: "system" }), also: "theme mode" },
+    { name: "Developer Tools: Dock to Right", run: act({ dock_dev_tools: "right" }) },
+    { name: "Developer Tools: Dock to Bottom", run: act({ dock_dev_tools: "bottom" }) },
+    { name: "Developer Tools: Open in Separate Window", run: act({ dock_dev_tools: "window" }) },
+    { name: "Check for Updates", run: act("show_updates") },
+    { name: "What's New in Circle", run: act("show_whats_new"), also: "release notes" },
+    { name: () => (state?.bug_report ? "Finish Bug Report" : "Report a Bug"), run: () => (state?.bug_report ? circle.send({ cmd: "bug_report_stop" }) : circle.action("report_bug")), also: "problem help" },
+    { name: "Toggle Full Screen", run: act("fullscreen") },
+    { name: "Quit Circle", run: act("quit"), careful: true },
   ];
+  const commandName = (c) => (typeof c.name === "function" ? c.name() : c.name);
+  const keyText = (keys) =>
+    mac()
+      ? keys.replace(/mod\+/, "⌘").replace(/alt\+/, "⌥").replace(/shift\+/, "⇧")
+      : keys.replace("mod+", "Ctrl+").replace("alt+", "Alt+").replace("shift+", "Shift+");
+  const commandItem = (c, kind) => ({
+    kind,
+    glyph: GLYPHS.cmd,
+    title: commandName(c),
+    meta: kind === "top" ? (c.page ? "On this page" : "In Circle") : "",
+    keys: c.keys && keyText(c.keys),
+    hint: "Run",
+    run: () => (close(), c.run()),
+  });
+  // Every typed word is in the name, or starts one of the other words for it.
+  const fits = (query, c) => {
+    const name = commandName(c).toLowerCase();
+    const also = (c.also || "").split(" ");
+    return query.toLowerCase().split(/\s+/).every((w) => name.includes(w) || also.some((a) => a.startsWith(w)));
+  };
+  // Commands of the page on screen don't make sense without one.
+  const usable = (c) => commandName(c) && (!c.page || state.nav.url);
 
   circle.render = (next) => {
     state = next;
@@ -109,10 +136,9 @@
     }
     input.placeholder = {
       find: "Find in page",
-      spotlight: "Search tabs, history or the web",
       edit: "Enter an address or search",
       task: task?.reply ? "Reply to the agent" : task?.tab ? "What should the agent do on this page?" : "What should the agent do?",
-    }[mode] || "Search or enter an address";
+    }[mode] || "Search, open a site or do something";
     if (mode === "settings") {
       openSettings();
       return;
@@ -266,7 +292,7 @@
     if (!state) return out;
     if (mode === "task") return taskItems(query);
     const newTab = mode !== "edit";
-    const spotlight = mode === "spotlight";
+    const everything = mode !== "edit"; // ⌘L only takes an address or a search
 
     const spaceTabs = (s) => [...s.folders.flatMap((f) => f.tabs), ...s.pinned, ...s.tabs];
     const spaceOf = new Map(state.spaces.flatMap((s) => spaceTabs(s).map((t) => [t.id, s])));
@@ -300,8 +326,8 @@
       run: () => circle.send({ cmd: "reopen", url: a.url }),
     });
 
-    if (spotlight && !query) {
-      // Just opened: jump to a space or a recent tab.
+    if (everything && !query) {
+      // Just opened: a space, a recent tab, or something to do.
       if (state.spaces.length > 1) {
         out.push({ group: "Spaces" });
         for (const s of state.spaces) {
@@ -309,7 +335,8 @@
         }
       }
       if (tabs.length) out.push({ group: "Recent tabs" }, ...tabs.slice(0, 4).map((t) => tabItem(t, "tile")));
-      if (tabs.length > 4) out.push({ group: "Open tabs" }, ...tabs.slice(4, 8).map((t) => tabItem(t)));
+      const todo = COMMANDS.filter((c) => c.page && c.keys && usable(c)).slice(0, 4);
+      if (todo.length) out.push({ group: "On this page" }, ...todo.map((c) => commandItem(c)));
       if (closed.length) out.push({ group: "Recently closed" }, ...closed.slice(0, 3).map(closedItem));
       return out;
     }
@@ -337,7 +364,7 @@
       return title.split(/[\s\-–—/|:·]+/).some((w) => w.startsWith(q)) ? 1 : 0;
     };
     const best = matches.reduce((a, t) => (strength(t) > (a ? strength(a) : 0) ? t : a), null);
-    // In Spotlight, a site or page from history beats searching the web, and
+    // A site or page from history beats searching the web, and
     // completes an address that is still being typed. A tab that matches as
     // well wins, being open already.
     const historyItem = (v, kind) => ({
@@ -350,12 +377,12 @@
       runNewTab: () => circle.send({ cmd: "navigate", input: v.url, new_tab: true }),
     });
     const isAddress = looksLikeUrl(query);
-    const known = spotlight && historyHits.query === query ? historyHits.best.filter((v) => v.url !== state.nav.url) : [];
+    const known = everything && historyHits.query === query ? historyHits.best.filter((v) => v.url !== state.nav.url) : [];
     // An address typed with its scheme, or that of the page on screen, is
     // meant as it is.
     const literal = isAddress && (/^[a-z][a-z0-9+.-]*:\/\//i.test(query) || address(state.nav.url || "").toLowerCase() === address(q));
     const visited = literal ? undefined : known.find((v) => !isAddress || v.strength >= 3);
-    const tabHit = spotlight && query && !isAddress ? best : null;
+    const tabHit = everything && query && !isAddress ? best : null;
     let top = null;
     let topVisit = null;
     if (visited && visited.strength > (tabHit ? strength(tabHit) : 0)) {
@@ -365,7 +392,16 @@
     } else {
       top = tabHit;
     }
-    if (top) out.push({ group: "Top hit" }, tabItem(top, "top"));
+    // A command by its name, unless a tab or site fits as well.
+    const commands = query && everything ? COMMANDS.filter((c) => usable(c) && fits(query, c)) : [];
+    const rival = Math.max(top ? strength(top) : 0, topVisit?.strength || 0);
+    const doIt =
+      !isAddress && q.length > 2 && rival < 2
+        ? commands.find((c) => !c.careful && commandName(c).toLowerCase().startsWith(q))
+        : null;
+    if (doIt) top = topVisit = null;
+    if (doIt) out.push({ group: "Top hit" }, commandItem(doIt, "top"), { group: "Search the web" }, { ...go, meta: "" });
+    else if (top) out.push({ group: "Top hit" }, tabItem(top, "top"));
     else if (topVisit) out.push({ group: "Top hit" }, historyItem(topVisit, "top"));
     else if (go) out.push({ ...go, kind: "top" });
     // What was typed stays one step away when it was completed.
@@ -386,24 +422,24 @@
       }
       history.push(...pages.map((v) => historyItem(v)));
     }
-    // Spotlight shows them right away; the command bar after everything else.
-    if (spotlight && history.length) out.push({ group: "History" }, ...history);
+    const moreCommands = () => {
+      const spaces = query && everything ? state.spaces.filter((s) => circle.matches(query, `Go to Space: ${s.name}`)) : [];
+      const rows = [
+        ...commands.filter((c) => c !== doIt).map((c) => commandItem(c)),
+        ...spaces.map((s) => ({ glyph: GLYPHS.cmd, title: `Go to Space: ${s.name}`, hint: "Go", run: () => circle.send({ cmd: "switch_space", id: s.id }) })),
+      ].slice(0, 5);
+      if (rows.length) out.push({ group: "Commands" }, ...rows);
+    };
+    // Looking for something to do: what else there is comes first.
+    if (doIt) moreCommands();
+    if (history.length) out.push({ group: "History" }, ...history);
 
     const rest = matches.filter((t) => t !== top).slice(0, 6);
     if (rest.length) out.push({ group: "Open tabs" }, ...rest.map((t) => tabItem(t)));
 
-    const commands = query
-      ? [
-          ...COMMANDS.map(([name, run]) => [typeof name === "function" ? name() : name, run]),
-          ...state.spaces.map((s) => [`Go to Space: ${s.name}`, () => circle.send({ cmd: "switch_space", id: s.id })]),
-        ].filter(([name]) => name && circle.matches(query, name))
-      : [];
-    if (commands.length) out.push({ group: "Commands" });
-    for (const [name, run] of commands.slice(0, 5)) out.push({ glyph: GLYPHS.cmd, title: name, hint: "Run", run: () => (close(), run()) });
+    if (!doIt) moreCommands();
 
     if (closedShown.length) out.push({ group: "Recently closed" }, ...closedShown.map(closedItem));
-
-    if (!spotlight && history.length) out.push({ group: "History" }, ...history);
 
     // A search or address that isn't the top hit goes last.
     if (go && (top || topVisit) && !goNext) out.push({ group: "Search the web" }, { ...go, meta: "" });
@@ -460,7 +496,7 @@
   function itemHtml(item, index) {
     const cls = `item ${item.kind || ""} ${index === selected ? "selected" : ""}`;
     const lead = item.icon || `<span class="glyph">${item.glyph || ""}</span>`;
-    const enter = `<span class="hint">${circle.esc(item.hint || "")}</span><span class="key enter">↵</span>`;
+    const enter = `${item.keys ? `<span class="key">${circle.esc(item.keys)}</span>` : ""}<span class="hint">${circle.esc(item.hint || "")}</span><span class="key enter">↵</span>`;
     switch (item.kind) {
       case "chip":
         return `<div class="${cls}" data-index="${index}"><span class="dot" style="--dot-hue:${item.space.hue}"></span>${circle.esc(item.title)}</div>`;
@@ -501,7 +537,7 @@
   function keyHints() {
     const mod = mac() ? "⌘" : "Ctrl+";
     const hints = [["↑↓", "Move"]];
-    if (mode === "spotlight" && !input.value.trim()) {
+    if (mode !== "edit" && mode !== "task" && !input.value.trim()) {
       hints.push(["↵", "Switch"], [mac() ? "⌃1–9" : "Alt+1–9", "Space"]);
     } else {
       hints.push(["↵", mode === "task" ? "Start" : "Open"]);
@@ -579,7 +615,7 @@
     if (mode === "find" || mode === "edit" || mode === "task" || !query) return null;
     const loading = (async () => {
       try {
-        const params = new URLSearchParams({ q: query, limit: 60, best: mode === "spotlight" ? 8 : 0 });
+        const params = new URLSearchParams({ q: query, limit: 60, best: mode === "edit" ? 0 : 8 });
         const res = await fetch(`circle://ui/api/history?${params}`);
         const { visits, best } = await res.json();
         if (input.value.trim() === query && mode) historyHits = { query, visits, best };

@@ -50,7 +50,7 @@ Written in Rust on top of Chromium via the
 - **AI agent control**: agents like Claude Code can drive Circle through MCP
   (see below); off until you allow it
 - **History** (`⌘Y` / `Ctrl+H`): searchable, grouped by day, entries removable;
-  also offered in Spotlight. **Clear browsing data** (`⌘⇧⌫`) by time range:
+  also offered in the command bar. **Clear browsing data** (`⌘⇧⌫`) by time range:
   history, cookies, cache
 - **Stats & Focus** (`circle://stats`): how long you spend where, kept only on
   your computer, and hours in which the sites you pick are off limits
@@ -68,7 +68,7 @@ Written in Rust on top of Chromium via the
 - **Fap mode** 🙈 (`⇧⌘N` / `Ctrl+Shift+N`): private browsing in a dark space whose tabs use a
   memory-only session (no cookies, cache or storage on disk) and leave nothing
   behind: no history, no recently closed, not saved, no remembered permissions,
-  invisible to AI agents and to other spaces' Spotlight. On macOS the window is
+  invisible to AI agents and to other spaces' command bar. On macOS the window is
   hidden from screen sharing and screenshots while it shows. `⇧⌘.` ends it at
   once, closing every private tab
 - **Automatic updates**: Circle checks GitHub Releases every few hours,
@@ -89,8 +89,8 @@ Keyboard shortcuts use `⌘` on macOS and `Ctrl` elsewhere.
 
 | Shortcut | Action |
 | --- | --- |
-| `⌘K` | Spotlight: switch tabs, open a site, or search |
-| `⌘T` / `⌘L` | Command bar (new tab / edit address; or click the address to edit it in place) |
+| `⌘K` / `⌘T` | Command bar: switch tabs, open a site, search, or run a command |
+| `⌘L` | Edit the address (or click it to edit it in place) |
 | `⌘W`, `⌘⇧T` | Close tab, reopen closed tab |
 | `⌘S` | Toggle sidebar |
 | `⌘D` | Pin / unpin tab |
@@ -118,7 +118,7 @@ anything it would have to ask permission for is refused.
 
 To let an agent you started yourself use Circle:
 
-1. In Circle, open the command bar (`⌘T`) and run **Allow Agent Control**.
+1. In Circle, open the command bar (`⌘T`) and run **Let AI Agents Use Circle**.
    While an agent is acting, the sidebar shows **Agent in control** with
    **Hold** and **Stop** buttons.
 2. Register the bundled MCP server with your agent, e.g. Claude Code:

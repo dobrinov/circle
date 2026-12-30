@@ -31,6 +31,9 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - Permission questions appear on the page that asks, not in the sidebar. They no
   longer open a hidden sidebar.
 - "What's new" starts with the highlights.
+- `⌘K` and `⌘T` open the same command bar, with tabs, sites, searches and commands.
+  A command you name comes before searching the web, and shows its shortcut.
+  Commands that close or erase something are never first.
 - Settings has five parts instead of eleven: Everyday, Privacy, AI agents, Tools and
   Help. Passwords, site permissions and shortcuts are one step inside them.
 

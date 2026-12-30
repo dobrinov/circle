@@ -1,7 +1,7 @@
 //! `circle-mcp`: a Model Context Protocol server (stdio) for the Circle browser.
 //!
 //! It exposes Circle's agent API as MCP tools. Circle must be running with
-//! agent control allowed (command bar › "Allow Agent Control"), which writes
+//! agent control allowed (command bar › "Let AI Agents Use Circle"), which writes
 //! the local port and token to `agent.json` in Circle's profile directory.
 //!
 //! Register it with Claude Code:
@@ -244,7 +244,7 @@ fn connection() -> Result<(u16, String), String> {
     let path = profile_dir().join("agent.json");
     let text = std::fs::read_to_string(&path).map_err(|_| {
         "Circle isn't running, or agent control is off. Open Circle and try again; if that \
-         doesn't help, turn on agent control (⌘T › \"Allow Agent Control\")."
+         doesn't help, turn on agent control (⌘T › \"Let AI Agents Use Circle\")."
             .to_owned()
     })?;
     let info: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;

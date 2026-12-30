@@ -1475,7 +1475,7 @@ fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
         mtm,
         "View",
         vec![
-            item(mtm, "Spotlight", Some(sel!(circleSpotlight:)), "k", cmd),
+            item(mtm, "Command Bar", Some(sel!(circleSpotlight:)), "k", cmd),
             item(
                 mtm,
                 "Toggle Sidebar",

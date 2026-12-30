@@ -246,8 +246,7 @@
   });
 
   const shortcuts = [
-    ["Command bar: tabs, sites and search", `${mod}K`],
-    ["New tab", `${mod}T`],
+    ["Command bar: tabs, sites, search and commands", `${mod}K or ${mod}T`],
     ["Edit address", `${mod}L`],
     ["Previous or next tab", mac ? "⌘[ or ⌘]" : "Ctrl+[ or Ctrl+]"],
     ["Go to a tab by its place in the sidebar (9: the last)", mac ? "⌘1 to ⌘9" : "Ctrl+1 to Ctrl+9"],

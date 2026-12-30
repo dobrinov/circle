@@ -786,7 +786,7 @@ fn handle_connection(stream: TcpStream) -> std::io::Result<()> {
                 let error = if AGENT_ENABLED.load(Ordering::SeqCst) {
                     "bad token"
                 } else {
-                    "agent control is turned off in Circle (command bar › Allow Agent Control)"
+                    "agent control is turned off in Circle (command bar › Let AI Agents Use Circle)"
                 };
                 return respond(&mut stream, 401, &json!({ "error": error }));
             }
