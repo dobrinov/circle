@@ -234,11 +234,16 @@ impl Controller {
         }
     }
 
-    /// The statistics page wears the space's colour.
-    pub(super) fn push_stats_hue(&self) {
+    /// Circle's own pages wear the space's colour. (Extensions and settings
+    /// get it with everything else they show.)
+    pub(super) fn push_page_hue(&self) {
+        const PAGES: [&str; 4] = ["stats", "history", "review", "bugreport"];
         for (id, live) in &self.live {
-            let tab = self.session.tab(*id);
-            if tab.is_some_and(|t| t.url.starts_with("circle://ui/stats.html")) {
+            let page = self.session.tab(*id).and_then(|t| {
+                let (page, _) = t.url.strip_prefix("circle://ui/")?.split_once(".html")?;
+                Some(page)
+            });
+            if page.is_some_and(|page| PAGES.contains(&page)) {
                 let hue = self.session.space().hue;
                 run_js(&live.view, &format!("window.circle&&circle.setHue({hue})"));
             }

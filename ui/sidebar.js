@@ -1,5 +1,5 @@
 // The sidebar: navigation, favorites, the space's pinned and today tabs,
-// spaces, downloads and permission prompts.
+// spaces, downloads and notices.
 (() => {
   const $ = (id) => document.getElementById(id);
   const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
@@ -212,6 +212,7 @@
   let recordFormat = "video";
 
   const UNSPLIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16"/></svg>';
+  const ASKS = '<span class="asks" title="This page has a question for you" aria-label="This page has a question for you"></span>';
   const DEV_BADGE = '<span class="dev" title="Running on this computer">DEV</span>';
 
   function tabRow(tab, section, folder) {
@@ -224,7 +225,7 @@
     const tip = tab.renamed ? `${circle.title(tab)}\n${tab.page_title || ""}\n${tab.url}` : `${circle.title(tab)}\n${tab.url}`;
     return `<div class="tab ${tabClasses(tab)}" draggable="true" data-id="${tab.id}" data-section="${section}"${folder ? ` data-in-folder="${folder}"` : ""} title="${circle.esc(tip)}">
       ${leading}<span class="title ellipsis">${circle.esc(circle.shortTitle(tab))}</span>
-      ${agentMark(tab)}${circle.isLocal(tab.url) ? DEV_BADGE : ""}${unsplit}${reset}<button class="x" data-close="${tab.id}" title="${closeTitle}">${X_ICON}</button>
+      ${tab.asks && tab.id !== state.active ? ASKS : ""}${agentMark(tab)}${circle.isLocal(tab.url) ? DEV_BADGE : ""}${unsplit}${reset}<button class="x" data-close="${tab.id}" title="${closeTitle}">${X_ICON}</button>
     </div>`;
   }
 
@@ -364,14 +365,6 @@
       recBox.timer = setInterval(tick, 500);
     }
 
-    // Permission prompts
-    $("prompts").innerHTML = state.prompts
-      .map(
-        (p) => `<div class="card"><b>${circle.esc(circle.host(p.origin) || "This page")}</b> wants to ${p.app ? `open ${circle.esc(p.app)}` : `use ${circle.esc(p.kinds.join(", "))}`}.
-          <div class="row"><button data-deny="${p.id}">Block</button><button class="primary" data-allow="${p.id}">Allow</button></div></div>`,
-      )
-      .join("");
-
     // Favorites
     const favs = $("favorites");
     favs.classList.toggle("empty", state.favorites.length === 0);
@@ -404,6 +397,7 @@
     $("today-label").hidden = !current.tabs.length;
     $("new-tab-key").textContent = state.platform === "macos" ? "⌘T" : "Ctrl+T";
 
+    drawUndo();
     drawDownloads();
     $("new-tab").classList.toggle("active", false);
 
@@ -423,6 +417,8 @@
             : update?.status === "available"
               ? card("Download it to update", `<button data-update-page="${circle.esc(update.url)}">Download</button>`)
               : "";
+
+    arrangeTray();
 
     // Spaces
     $("spaces").innerHTML = state.spaces
@@ -494,14 +490,12 @@
     if (event.target.closest("[data-bug-stop]")) return circle.send({ cmd: "bug_report_stop" });
     const unsplit = event.target.closest("[data-unsplit]");
     if (unsplit) return circle.send({ cmd: "unsplit", id: Number(unsplit.dataset.unsplit) });
-    const target = event.target.closest("[data-close],[data-reset],[data-allow],[data-deny],[data-space],[data-space-menu],[data-download],.tab,.fav");
+    const target = event.target.closest("[data-close],[data-reset],[data-space],[data-space-menu],[data-download],.tab,.fav");
     hideMenu();
     if (!target) return;
     const d = target.dataset;
     if (d.close) return circle.send({ cmd: "close", id: Number(d.close) });
     if (d.reset) return circle.send({ cmd: "reset", id: Number(d.reset) });
-    if (d.allow) return circle.send({ cmd: "permission", id: Number(d.allow), allow: true });
-    if (d.deny) return circle.send({ cmd: "permission", id: Number(d.deny), allow: false });
     if (d.space) return circle.send({ cmd: "switch_space", id: Number(d.space) });
     if (d.spaceMenu) return showSpaceMenu(event);
     if (d.download) return circle.send({ cmd: "reveal_download", id: Number(d.download) });
@@ -701,6 +695,68 @@
     showExtensionMenu($("exts").firstElementChild, tile.dataset.ext);
   });
 
+  // ----- undo and the tray ------------------------------------------------------
+
+  const UNDO_MS = 10000;
+  let undoShown = null; // the offer last drawn, by its number
+  let undoTimer = null;
+
+  // Offered for a few seconds; the command bar has it for longer.
+  function drawUndo() {
+    const undo = state.undo;
+    const bar = $("undo");
+    if (!undo) {
+      bar.hidden = true;
+      return;
+    }
+    if (undo.nonce === undoShown) return;
+    undoShown = undo.nonce;
+    bar.innerHTML = `<span class="grow ellipsis" title="${circle.esc(undo.text)}">${circle.esc(undo.text)}</span><button>Undo</button>`;
+    bar.hidden = false;
+    hideUndoLater();
+  }
+  function hideUndoLater() {
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => ($("undo").hidden = true), UNDO_MS);
+  }
+  $("undo").addEventListener("mouseenter", () => clearTimeout(undoTimer));
+  $("undo").addEventListener("mouseleave", hideUndoLater);
+  $("undo").addEventListener("click", (event) => {
+    if (!event.target.closest("button")) return;
+    $("undo").hidden = true;
+    circle.action("undo");
+  });
+
+  // One notice at a time, the one that needs the person first, so the tabs
+  // keep their room. A line under it names the others and shows them.
+  let trayOpen = false;
+  const NOTICES = [
+    ["recording", "Recording", () => state.record_prompt && !state.recording],
+    ["agent", "Agent", () => ["waiting", "review", "paused"].includes(state.agent.state)],
+    ["recording", "Recording", () => true],
+    ["bugrec", "Bug report", () => true],
+    ["task", "Answer", () => true],
+    ["agent", "Agent", () => true],
+    ["dlprog", "Download", () => true],
+    ["update", "Update", () => true],
+  ];
+  function arrangeTray() {
+    const shown = new Map();
+    for (const [id, name, when] of NOTICES) if ($(id).firstChild && !shown.has(id) && when()) shown.set(id, name);
+    const [first, ...rest] = shown.keys();
+    if (!rest.length) trayOpen = false;
+    for (const id of shown.keys()) $(id).classList.toggle("tucked", id !== first && !trayOpen);
+    const more = $("tray-more");
+    more.hidden = !rest.length;
+    more.setAttribute("aria-expanded", String(trayOpen));
+    more.classList.toggle("live", !trayOpen && rest.includes("recording"));
+    more.textContent = trayOpen ? "Show only one" : `Also: ${rest.map((id) => shown.get(id).toLowerCase()).join(", ")}`;
+  }
+  $("tray-more").addEventListener("click", () => {
+    trayOpen = !trayOpen;
+    arrangeTray();
+  });
+
   // ----- downloads: the tray card and the file dropping into its button -------
 
   const DOWN_ICON = '<path d="M8 2.5v7m0 0L5 6.5m3 3 3-3"/><path d="M2.5 10v1.5a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V10"/>';
@@ -748,6 +804,7 @@
     $("library-btn").classList.toggle("progress", !!active);
     $("library-btn").style.setProperty("--p", active ? Math.max(active.percent, 3) : 0);
 
+    arrangeTray();
     if (started.length) announceDownloads(started);
   }
 

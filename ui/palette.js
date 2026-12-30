@@ -51,6 +51,7 @@
     ["Close Tab", () => circle.action("close_tab")],
     ["Reopen Closed Tab", () => circle.action("reopen_closed")],
     ["Clear Today's Tabs", () => circle.action("clear_today")],
+    [() => (state?.undo ? `Undo: ${state.undo.text}` : ""), () => circle.action("undo")],
     ["Find in Page", () => circle.action({ open_palette: "find" })],
     ["Reload", () => circle.action("reload")],
     ["Hard Reload", () => circle.action("reload_hard")],
@@ -118,8 +119,7 @@
     }
     if (mode === "whats_new") {
       $("whatsnew-version").textContent = `Circle ${opts.version}`;
-      $("notes").innerHTML = renderNotes(opts.notes || "");
-      $("notes").scrollTop = 0;
+      showNotes(opts.notes || "", false);
       $("got-it").focus();
       return;
     }
@@ -147,6 +147,27 @@
     }
   };
 
+  // The highlights of a version, if its notes have them, and everything else
+  // one click away. Highlights are bullets like "**Title.** A sentence."
+  function showNotes(notes, all) {
+    const picked = [...notes.matchAll(/^### Highlights\n([\s\S]*?)(?=^###? |(?![\s\S]))/gm)].map((m) => m[1].trim()).join("\n");
+    const rest = notes.replace(/^### Highlights\n[\s\S]*?(?=^###? |(?![\s\S]))/gm, "");
+    const short = !!picked && !all;
+    $("notes").classList.toggle("short", short);
+    $("notes").innerHTML = renderNotes(short ? picked.replace(/\.\*\*/g, "**") : rest);
+    $("notes").scrollTop = 0;
+    $("all-notes").hidden = !short;
+    $("release-notes").hidden = short;
+    $("all-notes").onclick = () => showNotes(notes, true);
+  }
+  $("notes").addEventListener("click", (event) => {
+    const link = event.target.closest("a[href]");
+    if (!link) return;
+    event.preventDefault();
+    close();
+    circle.send({ cmd: "navigate", input: link.href, new_tab: true });
+  });
+
   // The CHANGELOG's Markdown, as much of it as release notes use: version
   // headings, section headings, bullets (with wrapped lines), `code`,
   // *emphasis* and **bold**. Several versions get their names as headings.
@@ -154,6 +175,7 @@
     const inline = (text) =>
       circle.esc(text)
         .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>')
         .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
         .replace(/\*([^*]+)\*/g, "<em>$1</em>");
     const several = (markdown.match(/^## \[/gm) || []).length > 1;

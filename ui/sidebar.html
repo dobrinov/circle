@@ -294,6 +294,15 @@
         font-size: 12px;
         font-weight: 500;
       }
+      #tray > div.tucked { display: none !important; }
+      #tray-more { width: 100%; height: 26px; margin-top: 2px; border-radius: 7px; color: var(--muted); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #tray-more:hover { background: var(--hover); color: var(--fg); }
+      /* A recording stays in sight even when it isn't the notice shown. */
+      #tray-more.live::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: hsl(358 75% 52%); animation: pulse 1.4s ease-in-out infinite; }
+      #undo { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-height: 40px; box-sizing: border-box; padding: 5px 5px 5px 12px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 13px; font-weight: 600; }
+      #undo[hidden], #tray-more[hidden] { display: none; }
+      #undo .grow { flex: 1; min-width: 0; }
+      #undo button { height: 30px; padding: 0 12px; flex: none; border-radius: 7px; background: var(--bg); color: var(--fg); font-weight: 650; }
       #tray > div b { font-weight: 650; }
       #tray > div .grow { flex: 1; min-width: 0; }
       #tray > div time, #tray > div .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -330,6 +339,9 @@
         box-shadow: 0 6px 18px hsl(0 0% 0% / 0.28);
       }
       .dl-file svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+      /* A page in another tab waits for an answer. */
+      .tab .asks { width: 8px; height: 8px; flex: none; margin-right: 4px; border-radius: 50%; background: var(--accent); }
 
       .list { display: flex; flex-direction: column; gap: 1px; min-height: 6px; }
 
@@ -584,25 +596,6 @@
       #recording button, #bugrec button { padding: 3px 8px; border-radius: 6px; background: var(--hover); font-weight: 600; }
       #recording button:hover, #bugrec button:hover { background: hsl(358 80% 55%); color: white; }
 
-      #prompts { display: flex; flex-direction: column; gap: 6px; }
-      #prompts:not(:empty) { margin-bottom: 10px; }
-      .card {
-        background: var(--active);
-        border-radius: var(--radius);
-        padding: 10px 12px;
-        box-shadow: var(--shadow);
-        color: var(--active-fg);
-      }
-      .card .row { display: flex; gap: 6px; margin-top: 8px; }
-      .card .row button {
-        flex: 1;
-        height: 26px;
-        border-radius: 7px;
-        background: var(--hover);
-        font-weight: 600;
-      }
-      .card .row button.primary { background: var(--accent); color: white; }
-      .card b { font-weight: 600; }
 
       /* ----- the library: downloads and recently closed ----- */
       #library {
@@ -915,7 +908,6 @@
       <div id="exts" class="no-drag"></div>
     </div>
     <div id="private-note" class="no-drag" hidden>Nothing here is saved: no history, cookies or cache. End it to close everything.</div>
-    <div id="prompts"></div>
 
     <div id="scroll">
       <div id="favorites" data-section="favorites"></div>
@@ -943,6 +935,7 @@
       <div class="lib-foot" id="lib-foot"></div>
     </section>
 
+    <div id="undo" class="no-drag" role="status" hidden></div>
     <!-- Every notice in one place, so tabs never jump. -->
     <div id="tray" class="no-drag" role="status">
       <div id="recording"></div>
@@ -952,6 +945,7 @@
       <div id="dlprog"></div>
       <div id="update"></div>
     </div>
+    <button id="tray-more" class="no-drag" hidden></button>
     <div id="bottom">
       <button class="tool" id="library-btn" title="Downloads and closed tabs" aria-label="Downloads and closed tabs" aria-expanded="false">
         <svg viewBox="0 0 16 16"><path d="M8 2.5v7m0 0L5 6.5m3 3 3-3" /><path d="M2.5 10v1.5a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V10" /></svg>

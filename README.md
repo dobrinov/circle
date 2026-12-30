@@ -40,7 +40,10 @@ Written in Rust on top of Chromium via the
   about it, or have it changed when the site runs on your machine. The
   [Tweak app](https://dobrinov.github.io/tools/tweak/) connects it to the agent,
   and does the same in every other app
-- **Find in page** (`⌘F`), downloads list, site permission prompts in the sidebar
+- **Find in page** (`⌘F`) and a downloads list
+- **Permission questions** on the page that asks: allow, allow this time, or block
+- **Undo** for clearing today's tabs and deleting a space or folder, in the sidebar
+  and the command bar
 - Drag tabs between favorites, pinned, today and other spaces; right-click for more
 - **Developer tools** (`⌥⌘I`, View › Developer, or right-click › Inspect Element),
   docked right or bottom (drag the edge to resize) or in a separate window

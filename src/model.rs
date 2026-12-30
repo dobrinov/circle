@@ -248,6 +248,12 @@ pub struct Session {
     /// Remembered permission grants, keyed by `"<kind>:<origin>"`.
     #[serde(default)]
     pub grants: BTreeMap<String, u32>,
+    /// What sites were told they may not use, keyed the same way.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub blocked: BTreeMap<String, u32>,
+    /// Permissions given for one visit only, to take back when it ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visits: Vec<Visit>,
     /// Whether local AI agents may control the browser (off by default).
     #[serde(default)]
     pub agent_access: bool,
@@ -371,6 +377,8 @@ impl Default for Session {
             archive_after_hours: default_archive_hours(),
             search_url: default_search(),
             grants: BTreeMap::new(),
+            blocked: BTreeMap::new(),
+            visits: Vec::new(),
             agent_access: false,
             auto_update: true,
             spotlight_blur: true,
@@ -397,6 +405,36 @@ impl Default for Session {
         space.tabs.push(tab);
         session
     }
+}
+
+/// A permission a site has only while it stays open in a tab.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Visit {
+    pub tab: TabId,
+    pub origin: String,
+    pub mask: u32,
+}
+
+/// What clearing or deleting took away, so it can be put back.
+#[derive(Clone, Debug)]
+pub enum Removed {
+    /// Today's tabs of a space, with their places.
+    Tabs {
+        space: u64,
+        tabs: Vec<(usize, Tab)>,
+    },
+    Space {
+        index: usize,
+        space: Box<Space>,
+    },
+    /// A folder; its tabs and inner folders moved up one level.
+    Folder {
+        space: u64,
+        index: usize,
+        folder: Folder,
+        inner: Vec<u64>,
+        tabs: Vec<TabId>,
+    },
 }
 
 /// Where a tab lives in the session.
@@ -642,12 +680,20 @@ impl Session {
     }
 
     /// Removes a folder; its tabs and subfolders move up to where it was.
-    pub fn delete_folder(&mut self, folder: u64) {
-        let Some((si, fi)) = self.locate_folder(folder) else {
-            return;
-        };
+    pub fn delete_folder(&mut self, folder: u64) -> Option<Removed> {
+        let (si, fi) = self.locate_folder(folder)?;
         let space = &mut self.spaces[si];
-        let parent = space.folders.remove(fi).parent;
+        let removed = space.folders.remove(fi);
+        let parent = removed.parent;
+        let inner = space.folders.iter().filter(|f| f.parent == Some(folder));
+        let tabs = space.pinned.iter().filter(|t| t.folder == Some(folder));
+        let removed = Removed::Folder {
+            space: space.id,
+            index: fi,
+            folder: removed,
+            inner: inner.map(|f| f.id).collect(),
+            tabs: tabs.map(|t| t.id).collect(),
+        };
         for inner in &mut space.folders {
             if inner.parent == Some(folder) {
                 inner.parent = parent;
@@ -656,6 +702,63 @@ impl Session {
         for tab in &mut space.pinned {
             if tab.folder == Some(folder) {
                 tab.folder = parent;
+            }
+        }
+        Some(removed)
+    }
+
+    /// Puts back what was cleared or deleted, as far as it still fits: tabs
+    /// that exist again, or whose space is gone, stay as they are now.
+    pub fn put_back(&mut self, removed: Removed) {
+        match removed {
+            Removed::Tabs { space, tabs } => {
+                let Some(si) = self.space_index(space) else {
+                    return;
+                };
+                for (index, tab) in tabs {
+                    if self.locate(tab.id).is_some() {
+                        continue;
+                    }
+                    self.archive.retain(|a| a.url != tab.url);
+                    let list = &mut self.spaces[si].tabs;
+                    list.insert(index.min(list.len()), tab);
+                }
+            }
+            Removed::Space { index, space } => {
+                if self.space_index(space.id).is_some() {
+                    return;
+                }
+                let tabs = || space.pinned.iter().chain(&space.tabs);
+                self.archive.retain(|a| !tabs().any(|t| t.url == a.url));
+                let index = index.min(self.spaces.len());
+                if self.active_space >= index {
+                    self.active_space += 1;
+                }
+                self.spaces.insert(index, *space);
+            }
+            Removed::Folder {
+                space,
+                index,
+                folder,
+                inner,
+                tabs,
+            } => {
+                let Some(si) = self.space_index(space) else {
+                    return;
+                };
+                let space = &mut self.spaces[si];
+                for f in &mut space.folders {
+                    if inner.contains(&f.id) && f.parent == folder.parent {
+                        f.parent = Some(folder.id);
+                    }
+                }
+                for tab in &mut space.pinned {
+                    if tabs.contains(&tab.id) && tab.folder == folder.parent {
+                        tab.folder = Some(folder.id);
+                    }
+                }
+                space.folders.insert(index.min(space.folders.len()), folder);
+                space.repair();
             }
         }
     }
@@ -878,6 +981,80 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cleared_tabs_come_back_in_their_places() {
+        let mut s = Session::default();
+        let urls = [
+            "https://a.example/",
+            "https://b.example/",
+            "https://c.example/",
+        ];
+        s.spaces[0].tabs = urls.iter().map(|u| s.new_tab(u)).collect();
+        let all: Vec<(usize, Tab)> = s.spaces[0].tabs.iter().cloned().enumerate().collect();
+        // One refused to close, and a new one opened meanwhile.
+        for id in [all[0].1.id, all[2].1.id] {
+            let tab = s.take(id).unwrap();
+            s.archive(&tab);
+        }
+        let space = s.spaces[0].id;
+        s.put_back(Removed::Tabs { space, tabs: all });
+        let now: Vec<&str> = s.spaces[0].tabs.iter().map(|t| t.url.as_str()).collect();
+        assert_eq!(now, urls);
+        assert!(s.archive.is_empty());
+    }
+
+    #[test]
+    fn a_deleted_space_comes_back_whole() {
+        let mut s = Session::default();
+        let work = s.add_space("Work");
+        let play = s.add_space("Play");
+        let mut pinned = s.new_tab("https://pin.example/");
+        pinned.folder = Some(77);
+        s.spaces[work].pinned.push(pinned.clone());
+        s.spaces[work].folders.push(Folder {
+            id: 77,
+            name: "Docs".into(),
+            collapsed: false,
+            parent: None,
+        });
+        s.active_space = play;
+        let space = s.spaces.remove(work);
+        s.active_space -= 1;
+        s.archive(&pinned);
+        s.put_back(Removed::Space {
+            index: work,
+            space: Box::new(space),
+        });
+        assert_eq!(s.spaces[work].name, "Work");
+        assert_eq!(s.spaces[work].pinned[0].folder, Some(77));
+        assert_eq!(s.space().name, "Play");
+        assert!(s.archive.is_empty());
+    }
+
+    #[test]
+    fn a_deleted_folder_comes_back_with_what_was_in_it() {
+        let mut s = Session::default();
+        let folder = |id, parent| Folder {
+            id,
+            name: format!("{id}"),
+            collapsed: false,
+            parent,
+        };
+        s.spaces[0].folders = vec![folder(70, None), folder(71, Some(70)), folder(72, None)];
+        let mut tab = s.new_tab("https://a.example/");
+        tab.folder = Some(70);
+        let loose = s.new_tab("https://b.example/");
+        s.spaces[0].pinned = vec![tab, loose];
+        let removed = s.delete_folder(70).unwrap();
+        assert_eq!(s.spaces[0].folders[0].parent, None);
+        assert_eq!(s.spaces[0].pinned[0].folder, None);
+        s.put_back(removed);
+        assert_eq!(s.spaces[0].folders[0].id, 70);
+        assert_eq!(s.spaces[0].folders[1].parent, Some(70));
+        assert_eq!(s.spaces[0].pinned[0].folder, Some(70));
+        assert_eq!(s.spaces[0].pinned[1].folder, None);
+    }
 
     #[test]
     fn script_addresses_are_searched_not_run() {

@@ -317,17 +317,18 @@
       )
       .join("");
 
-    $("grants").innerHTML = s.grants.length
-      ? s.grants
-          .map((key) => {
+    const answers = [...s.grants.map((key) => [key, true]), ...(s.blocked || []).map((key) => [key, false])];
+    $("grants").innerHTML = answers.length
+      ? answers
+          .map(([key, allowed]) => {
             const [kind, ...rest] = key.split(":");
             const origin = rest.join(":");
             const what = kind === "media" ? "Camera and microphone" : kind.startsWith("app-") ? `Opens ${circle.esc(kind.slice(4))} links in their app` : "Notifications, location and other requests";
-            return `<div class="row grant"><div class="label">${circle.esc(circle.host(origin) || origin)}<small>${what}</small></div>
+            return `<div class="row grant"><div class="label">${circle.esc(circle.host(origin) || origin)}<small>${allowed ? "" : "Blocked: "}${what}</small></div>
               <div class="value"><button class="button" data-forget="${circle.esc(key)}">Forget</button></div></div>`;
           })
           .join("")
-      : `<div class="empty">Sites you allow to use your camera, microphone or location, or to open other apps, will appear here.</div>`;
+      : `<div class="empty">Sites you allow or block from using your camera, location and more will appear here.</div>`;
 
     if (s.section && $(`${s.section}-section`)) showSection(`${s.section}-section`);
 

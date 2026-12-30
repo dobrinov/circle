@@ -126,6 +126,8 @@ pub enum Action {
     Fullscreen,
     NewSpace,
     ClearToday,
+    /// Puts back what was last cleared or deleted.
+    Undo,
     ToggleAgentAccess,
     /// Asks for a task for an agent on this computer.
     GiveTask,
@@ -334,6 +336,11 @@ pub enum UiCmd {
         delete: bool,
     },
     /// The Chrome Web Store card's size, and its buttons.
+    /// The permission card's size.
+    AskSize {
+        width: c_int,
+        height: c_int,
+    },
     ExtCardSize {
         width: c_int,
         height: c_int,
@@ -508,6 +515,9 @@ pub enum UiCmd {
     Permission {
         id: u64,
         allow: bool,
+        /// Only this time, without remembering it.
+        #[serde(default)]
+        once: bool,
     },
     ClearDownloads,
     RevealDownload {
@@ -1247,6 +1257,10 @@ pub struct Controller {
     ext_popup_closed: Option<(String, std::time::Instant)>,
     /// The card on Chrome Web Store pages.
     ext_card: Option<(BrowserView, Option<OverlayController>)>,
+    /// The card over a page that asks for a permission.
+    ask: Option<(BrowserView, Option<OverlayController>)>,
+    ask_ready: bool,
+    ask_size: (c_int, c_int),
     ext_card_ready: bool,
     ext_card_size: (c_int, c_int),
     ext_offer: Option<extensions_ui::Offer>,
@@ -1320,6 +1334,9 @@ pub struct Controller {
     next_prompt: u64,
     drag_regions: Vec<DraggableRegion>,
     toast: Option<(u64, String)>,
+    /// What was last cleared or deleted, and what to call that.
+    undo: Option<(String, crate::model::Removed)>,
+    undo_nonce: u64,
     dark: bool,
     fullscreen: bool,
     ui_dirty: bool,
@@ -1621,6 +1638,11 @@ impl Controller {
             next_prompt: 1,
             drag_regions: Vec::new(),
             toast: None,
+            undo: None,
+            undo_nonce: 0,
+            ask: None,
+            ask_ready: false,
+            ask_size: (340, 150),
             dark: false,
             fullscreen: false,
             ui_dirty: true,
@@ -2102,6 +2124,10 @@ impl Controller {
                         self.network_pushed.borrow_mut().clear();
                         self.push_network();
                     }
+                    "ask" => {
+                        self.ask_ready = true;
+                        self.push_ask();
+                    }
                     "extcard" => {
                         self.ext_card_ready = true;
                         self.push_ext_card();
@@ -2443,7 +2469,7 @@ impl Controller {
                     self.session.agent_pointer = on;
                 }
                 if let Some(key) = forget_grant {
-                    self.session.grants.remove(&key);
+                    self.forget_answer(&key);
                 }
                 self.changed();
                 self.push_settings();
@@ -2497,23 +2523,17 @@ impl Controller {
                 self.open_tab(&url, true, None);
             }
             UiCmd::Find { text, backward } => self.find(text, backward),
-            UiCmd::Permission { id, allow } => {
+            UiCmd::AskSize { width, height } => {
+                self.ask_size = (width.clamp(200, 480), height.clamp(40, 500));
+                self.place_ask();
+            }
+            UiCmd::Permission { id, allow, once } => {
                 if let Some(i) = self.prompts.iter().position(|p| p.id == id) {
                     let prompt = self.prompts.remove(i);
                     // Private tabs get the permission once, not remembered,
                     // and so do pages without a real origin (local files
                     // all share "null").
-                    if allow
-                        && !self.session.is_private_tab(prompt.request.tab)
-                        && prompt.request.can_remember()
-                    {
-                        *self
-                            .session
-                            .grants
-                            .entry(prompt.request.grant_key())
-                            .or_default() |= prompt.request.mask;
-                        self.changed();
-                    }
+                    self.note_answer(&prompt.request, allow, once);
                     if allow {
                         self.ask_macos(&prompt.request);
                     }
@@ -2595,7 +2615,11 @@ impl Controller {
                 }
             }
             UiCmd::DeleteFolder { id } => {
-                self.session.delete_folder(id);
+                let name = self.session.locate_folder(id);
+                let name = name.map(|(s, f)| self.session.spaces[s].folders[f].name.clone());
+                if let (Some(name), Some(removed)) = (name, self.session.delete_folder(id)) {
+                    self.offer_undo(format!("“{name}” deleted"), removed);
+                }
                 self.changed();
             }
             UiCmd::ToggleFolder { id } => {
@@ -2915,16 +2939,21 @@ impl Controller {
                 }
             }
             Action::ClearToday => {
-                let space = self.session.active_space;
-                let ids: Vec<TabId> = self.session.spaces[space]
-                    .tabs
-                    .iter()
-                    .map(|t| t.id)
-                    .collect();
-                for id in ids {
-                    self.ask_to_close(id);
+                let space = self.session.space().clone();
+                let count = space.tabs.len();
+                if count > 0 {
+                    let what = if count == 1 { "tab" } else { "tabs" };
+                    let removed = crate::model::Removed::Tabs {
+                        space: space.id,
+                        tabs: space.tabs.iter().cloned().enumerate().collect(),
+                    };
+                    self.offer_undo(format!("{count} {what} closed"), removed);
+                }
+                for tab in space.tabs {
+                    self.ask_to_close(tab.id);
                 }
             }
+            Action::Undo => self.undo(),
             Action::CloseExtensionPopup => self.close_extension_popup(),
             Action::Quit => {
                 if let Some(window) = &self.window {
@@ -3766,13 +3795,7 @@ impl Controller {
         for id in &closing {
             self.destroy_live(*id);
         }
-        for prompt in std::mem::take(&mut self.prompts) {
-            if closing.contains(&prompt.request.tab) {
-                prompt.request.finish(false);
-            } else {
-                self.prompts.push(prompt);
-            }
-        }
+        self.drop_prompts(&closing);
         match location {
             Location::Today(..) => {
                 let private = self.session.is_private_tab(id);
@@ -3843,13 +3866,67 @@ impl Controller {
         let space = self.session.spaces.remove(index);
         for tab in space.pinned.iter().chain(&space.tabs) {
             self.destroy_live(tab.id);
-            self.session.archive(tab);
+            if !space.private {
+                self.session.archive(tab);
+            }
             self.mru.retain(|t| *t != tab.id);
+            self.drop_prompts(&[tab.id]);
         }
+        let name = space.name.clone();
+        let removed = crate::model::Removed::Space {
+            index,
+            space: Box::new(space),
+        };
+        self.offer_undo(format!("“{name}” deleted"), removed);
         let active = self.session.active_space;
         self.session.active_space =
             if active > index { active - 1 } else { active }.min(self.session.spaces.len() - 1);
         self.switch_space(self.session.active_space);
+    }
+
+    /// Offers to put back what was just cleared or deleted. Never in fap
+    /// mode, which forgets what is closed.
+    fn offer_undo(&mut self, text: String, removed: crate::model::Removed) {
+        use crate::model::Removed;
+        let private = match &removed {
+            Removed::Space { space, .. } => space.private,
+            Removed::Tabs { space, .. } | Removed::Folder { space, .. } => self
+                .session
+                .space_index(*space)
+                .is_some_and(|i| self.session.spaces[i].private),
+        };
+        if private {
+            return;
+        }
+        self.undo_nonce += 1;
+        self.undo = Some((text, removed));
+        self.ui_dirty = true;
+    }
+
+    fn undo(&mut self) {
+        let Some((_, removed)) = self.undo.take() else {
+            return;
+        };
+        let space = match &removed {
+            crate::model::Removed::Space { space, .. } => Some(space.id),
+            _ => None,
+        };
+        self.session.put_back(removed);
+        if let Some(index) = space.and_then(|id| self.session.space_index(id)) {
+            self.switch_space(index);
+        }
+        self.changed();
+    }
+
+    /// Answers "no" for pages that are gone.
+    fn drop_prompts(&mut self, tabs: &[TabId]) {
+        for prompt in std::mem::take(&mut self.prompts) {
+            if tabs.contains(&prompt.request.tab) {
+                prompt.request.finish(false);
+            } else {
+                self.prompts.push(prompt);
+            }
+        }
     }
 
     fn archive_stale_tabs(&mut self) {
@@ -4157,6 +4234,7 @@ impl Controller {
             "agent_access": self.session.agent_access,
             "agent_pointer": self.session.agent_pointer,
             "grants": self.session.grants.keys().collect::<Vec<_>>(),
+            "blocked": self.session.blocked.keys().collect::<Vec<_>>(),
             "profile_dir": self.session_path.parent().map(|p| p.display().to_string()),
             "version": env!("CARGO_PKG_VERSION"),
             "auto_update": self.session.auto_update,
@@ -4390,9 +4468,6 @@ impl Controller {
         let id = self.next_prompt;
         self.next_prompt += 1;
         self.prompts.push(Prompt { id, request });
-        if !self.session.sidebar_visible {
-            self.set_sidebar_visible(true);
-        }
         self.ui_dirty = true;
     }
 
@@ -4874,6 +4949,7 @@ impl Controller {
         self.place_splitter();
         self.place_autofill();
         self.place_ext_card();
+        self.place_ask();
         if mode == PaletteMode::Find {
             if let Some(host) = self.session.active_tab().and_then(|id| self.host(id)) {
                 host.stop_finding(1);
@@ -4983,6 +5059,7 @@ impl Controller {
         self.place_splitter();
         self.place_autofill();
         self.place_ext_card();
+        self.place_ask();
         let (Some(overlay), Some(mode)) = (&self.overlay, self.palette_mode) else {
             return;
         };
@@ -5073,7 +5150,7 @@ impl Controller {
         let _ = view;
     }
 
-    fn push_state(&self) {
+    fn push_state(&mut self) {
         let state = self.state_json().to_string();
         let code = format!("window.circle&&circle.render({state})");
         if self.sidebar_ready {
@@ -5095,7 +5172,10 @@ impl Controller {
         }
         self.push_settings();
         self.push_network();
-        self.push_stats_hue();
+        self.end_visits();
+        self.push_page_hue();
+        self.push_ask();
+        self.place_ask();
     }
 
     fn tab_json(&self, tab: &crate::model::Tab) -> Value {
@@ -5109,6 +5189,7 @@ impl Controller {
             "favicon": tab.favicon,
             "live": live.is_some(),
             "agent": self.agent_in(tab.id),
+            "asks": self.prompts.iter().any(|p| p.request.tab == tab.id),
             "loading": live.is_some_and(|l| l.loading),
             "home": tab.home_url,
             "moved": tab.home_url.as_ref().is_some_and(|h| *h != tab.url),
@@ -5154,18 +5235,6 @@ impl Controller {
                 })
             })
             .collect();
-        let prompts: Vec<Value> = self
-            .prompts
-            .iter()
-            .map(|p| {
-                json!({
-                    "id": p.id,
-                    "origin": p.request.origin,
-                    "kinds": p.request.describe(),
-                    "app": p.request.app(),
-                })
-            })
-            .collect();
         json!({
             "platform": std::env::consts::OS,
             "dark": self.dark,
@@ -5189,7 +5258,7 @@ impl Controller {
             },
             "archive": self.session.archive.iter().take(100).collect::<Vec<_>>(),
             "downloads": self.downloads,
-            "prompts": prompts,
+            "undo": self.undo.as_ref().map(|(text, _)| json!({ "nonce": self.undo_nonce, "text": text })),
             "toast": self.toast.as_ref().map(|(nonce, text)| json!({ "nonce": nonce, "text": text })),
             "devtools_dock": self.session.devtools_dock,
             "update": self.update_json(),
@@ -5532,6 +5601,7 @@ pub fn note_agent_activity() {
 }
 
 mod agent_ui;
+mod ask_ui;
 mod ext_tabs;
 mod extensions_ui;
 mod google_ui;

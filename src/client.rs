@@ -38,6 +38,8 @@ pub enum Role {
     SplitDrop,
     /// The card on Chrome Web Store pages that adds extensions to Circle.
     ExtCard,
+    /// The card over a page that asks for a permission.
+    Ask,
     /// An extension's popup, opened from its button in the sidebar.
     ExtPopup,
     /// Covers a tab whose site is off limits right now.
@@ -439,6 +441,7 @@ wrap_life_span_handler! {
                     | Role::Autofill
                     | Role::SplitDrop
                     | Role::ExtCard
+                    | Role::Ask
                     | Role::Network
             ) {
                 scheme::allow_browser(browser.identifier());
@@ -557,6 +560,7 @@ wrap_request_handler! {
                     | Role::Autofill
                     | Role::SplitDrop
                     | Role::ExtCard
+                    | Role::Ask
                     | Role::Network
             );
             (ui && !url.starts_with("circle://ui/")) as c_int

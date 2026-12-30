@@ -7,6 +7,37 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Highlights
+
+- **Undo.** Closed today's tabs, or deleted a space or folder? One click brings it back.
+- **A quieter sidebar.** One notice at a time, the one that needs you first.
+- **Questions where you look.** A page that wants your camera or location asks on the page.
+
+### Added
+
+- Undo for clearing today's tabs and for deleting a space or a folder, in the sidebar
+  for a few seconds and in the command bar after that. Pages load again when you open them.
+- Allow a site to use something only this time: until you close its tab or leave the site.
+- Sites you blocked are listed in Settings › Site permissions. Forget one there, reload
+  its page, and it can ask again.
+- A dot marks tabs whose page has a question for you.
+
+### Changed
+
+- The sidebar shows one notice at a time, the one that needs you first, with the
+  others one click away.
+- Permission questions appear on the page that asks, not in the sidebar. They no
+  longer open a hidden sidebar.
+- "What's new" starts with the highlights.
+
+### Fixed
+
+- Forgetting a site in Settings › Site permissions only cleared Circle's list: the site
+  kept its access to notifications, your location and the clipboard. Now it has to ask again.
+- History, code reviews and bug reports use your space's color.
+- Links in "What's new" showed as raw text.
+
+
 ### Added
 
 - Review an AI agent's code changes in Circle. When an agent asks for a review, the
