@@ -217,6 +217,7 @@
       <div class="value"><button class="button" data-import-done="keep">Keep File</button><button class="button danger" data-import-done="delete">Delete File</button></div>`;
   };
   $("passwords-enabled").addEventListener("click", (e) => update({ passwords_enabled: e.target.getAttribute("aria-checked") !== "true" }));
+  $("file-viewers").addEventListener("click", (e) => update({ file_viewers: e.target.getAttribute("aria-checked") !== "true" }));
   $("passwords-offer").addEventListener("click", (e) => update({ passwords_offer: e.target.getAttribute("aria-checked") !== "true" }));
 
   $("spotlight-blur").addEventListener("click", (e) => update({ spotlight_blur: e.target.getAttribute("aria-checked") !== "true" }));
@@ -290,6 +291,7 @@
     $("agent-pointer").setAttribute("aria-checked", s.agent_pointer !== false);
 
     $("passwords-enabled").setAttribute("aria-checked", s.passwords_enabled !== false);
+    $("file-viewers").setAttribute("aria-checked", s.file_viewers !== false);
     $("passwords-offer").setAttribute("aria-checked", s.passwords_offer !== false);
     $("passwords-offer").disabled = s.passwords_enabled === false;
     $("passwords-error").hidden = !s.passwords_error;

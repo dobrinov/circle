@@ -277,6 +277,9 @@ pub struct Session {
     /// Offer to save passwords after signing in.
     #[serde(default = "yes")]
     pub passwords_offer: bool,
+    /// Show JSON and Markdown files formatted.
+    #[serde(default = "yes")]
+    pub file_viewers: bool,
     /// Show what an agent is doing with a pointer on the page.
     #[serde(default = "yes")]
     pub agent_pointer: bool,
@@ -373,6 +376,7 @@ impl Default for Session {
             spotlight_blur: true,
             passwords_enabled: true,
             passwords_offer: true,
+            file_viewers: true,
             agent_pointer: true,
             task_folder: None,
             seen_version: None,

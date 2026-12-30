@@ -24,6 +24,9 @@ Written in Rust on top of Chromium via the
 - **Today tabs** that archive themselves after 12 idle hours (configurable)
 - **Command bar** (`⌘T`, `⌘L`): search, open URLs, jump to open tabs, reopen
   recently closed tabs and run commands
+- **JSON and Markdown files** open formatted: JSON as a tree or a sortable table,
+  Markdown as a page with an outline or beside its source, both with search
+  (`⌘F`) and the file as it is under *Raw*. Off in Settings, if you'd rather
 - **Split view** (`⌘⇧=` or right-click → *Open in Split View*), side by side
   or stacked (`⌘⇧-`, or *Open in Split View Below*). Two pinned tabs in split
   view stay a pair: opening either one opens both, until you separate them.

@@ -461,6 +461,8 @@ pub enum UiCmd {
         passwords_enabled: Option<bool>,
         #[serde(default)]
         passwords_offer: Option<bool>,
+        #[serde(default)]
+        file_viewers: Option<bool>,
         /// A remembered site permission to forget.
         #[serde(default)]
         forget_grant: Option<String>,
@@ -800,6 +802,8 @@ pub enum Cmd {
     DevToolsLoaded(TabId),
     /// A tab's page finished loading (main frame).
     PageLoaded(TabId),
+    /// Whether a tab shows a file in the viewer.
+    FileShown(TabId, bool),
     /// A page being closed has run its unload handlers (or had none), so its
     /// view can go. Has the browser's id.
     PageUnloaded(c_int),
@@ -1143,6 +1147,8 @@ pub fn on_browser_closed() {
 
 struct Live {
     view: BrowserView,
+    /// Shows a JSON or Markdown file (see `viewer_ui`).
+    viewer: bool,
     loading: bool,
     back: bool,
     forward: bool,
@@ -1998,7 +2004,9 @@ impl Controller {
                 self.watch_company(tab);
                 self.pointer_returns(tab);
                 self.hush(tab);
+                self.view_file(tab);
             }
+            Cmd::FileShown(tab, shown) => self.file_shown(tab, shown),
             Cmd::UsageTick => self.usage_tick(),
             Cmd::UsagePlaying(tab) => self.usage_playing = tab,
             Cmd::PageUnloaded(browser) => self.page_unloaded(browser),
@@ -2378,6 +2386,7 @@ impl Controller {
                 recording_float,
                 passwords_enabled,
                 passwords_offer,
+                file_viewers,
                 forget_grant,
             } => {
                 if let Some(on) = passwords_enabled {
@@ -2385,6 +2394,9 @@ impl Controller {
                     if !on {
                         self.hide_autofill();
                     }
+                }
+                if let Some(on) = file_viewers {
+                    self.session.file_viewers = on;
                 }
                 if let Some(on) = passwords_offer {
                     self.session.passwords_offer = on;
@@ -2614,6 +2626,7 @@ impl Controller {
         let active = self.session.active_tab();
         let host = active.and_then(|id| self.host(id));
         match action {
+            Action::OpenPalette(PaletteMode::Find) if self.find_in_file() => {}
             Action::OpenPalette(mode) => self.open_palette(mode),
             Action::CloseTab => {
                 if let Some(id) = active {
@@ -3225,6 +3238,7 @@ impl Controller {
             id,
             Live {
                 view,
+                viewer: false,
                 loading: true,
                 back: false,
                 forward: false,
@@ -4120,6 +4134,7 @@ impl Controller {
             "hue": self.session.space().hue,
             "passwords_enabled": self.session.passwords_enabled,
             "passwords_offer": self.session.passwords_offer,
+            "file_viewers": self.session.file_viewers,
             "passwords": self.password_list(),
             "passwords_never": self.vault.as_ref().map(|v| v.never_list().to_vec()).unwrap_or_default(),
             "passwords_error": self.vault_error,
@@ -5463,6 +5478,7 @@ mod network_ui;
 mod passwords_ui;
 mod task_ui;
 mod usage_ui;
+mod viewer_ui;
 pub use agent_ui::{
     Turn, WATCH_CALL, agent_default_tab, agent_may_show, agent_news, agent_pointer_does,
     agent_pointer_shows, agent_points_at, agent_tab_loads, agent_tab_was_closed, agent_told_away,

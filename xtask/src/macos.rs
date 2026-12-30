@@ -82,15 +82,27 @@ fn info_plist(executable: &str, identifier: &str, helper: bool) -> Result<Value>
             ),
             (
                 "CFBundleDocumentTypes",
-                Value::Array(vec![dict(vec![
-                    ("CFBundleTypeName", s("HTML document")),
-                    ("CFBundleTypeRole", s("Viewer")),
-                    ("LSHandlerRank", s("Default")),
-                    (
-                        "LSItemContentTypes",
-                        array(&["public.html", "public.xhtml"]),
-                    ),
-                ])]),
+                Value::Array(vec![
+                    dict(vec![
+                        ("CFBundleTypeName", s("HTML document")),
+                        ("CFBundleTypeRole", s("Viewer")),
+                        ("LSHandlerRank", s("Default")),
+                        (
+                            "LSItemContentTypes",
+                            array(&["public.html", "public.xhtml"]),
+                        ),
+                    ]),
+                    // In Finder's "Open With", without taking these files over.
+                    dict(vec![
+                        ("CFBundleTypeName", s("JSON or Markdown document")),
+                        ("CFBundleTypeRole", s("Viewer")),
+                        ("LSHandlerRank", s("Alternate")),
+                        (
+                            "LSItemContentTypes",
+                            array(&["public.json", "net.daringfireball.markdown"]),
+                        ),
+                    ]),
+                ]),
             ),
         ]);
     }
