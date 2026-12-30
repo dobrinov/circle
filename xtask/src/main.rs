@@ -4,6 +4,7 @@
 //!   bundle   [--release] [--target T] [--no-sandbox]
 //!   dist     [--target T] [--no-sandbox]          release bundle + installers
 //!   icons                                         regenerate resources/icons
+//!   tweak    [checkout]                          update resources/tweak from a checkout of Tweak
 //!   release  <version>                           bump versions, stamp CHANGELOG, commit and tag
 
 mod icons;
@@ -12,6 +13,7 @@ mod linux;
 #[cfg(unix)]
 mod macos;
 mod release;
+mod tweak;
 mod windows;
 
 use anyhow::{Context, Result, bail};
@@ -236,6 +238,12 @@ fn main() -> Result<()> {
     if command == "release" {
         return release::run(&args.collect::<Vec<_>>());
     }
+    if command == "tweak" {
+        let checkout = args
+            .next()
+            .map_or_else(|| root().join("../tweak"), PathBuf::from);
+        return tweak::update(&checkout);
+    }
     let mut options = Options {
         release: false,
         target: None,
@@ -277,7 +285,7 @@ fn main() -> Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <run|bundle|dist|icons|release> [--release] [--target TRIPLE] [--no-sandbox] [-- app args]"
+                "usage: cargo xtask <run|bundle|dist|icons|tweak|release> [--release] [--target TRIPLE] [--no-sandbox] [-- app args]"
             );
             Ok(())
         }

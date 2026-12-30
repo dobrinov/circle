@@ -712,6 +712,11 @@ pub enum Cmd {
     Ui(UiCmd),
     /// Script for the recorder page (a video frame, mostly).
     RecorderJs(String),
+    /// VoiceOver, or another app that reads windows, wants to know what's in
+    /// the pages.
+    Accessibility {
+        voice_over: bool,
+    },
     /// The screencast ended; the recorder page should finish the video.
     RecorderStop,
     /// The recording stopped and its file is being written.
@@ -1319,6 +1324,9 @@ pub struct Controller {
     company: agent_ui::AgentCompany,
     /// Loaded tabs an agent has driven; their pages are told so.
     automated: std::collections::HashSet<TabId>,
+    /// Whether macOS is told what's in the pages, and if so, whether that's
+    /// for VoiceOver and not just for other apps.
+    described: Option<bool>,
     /// The sidebar's current (possibly animating) width.
     sidebar_width: f64,
     sidebar_animation: Option<SidebarAnimation>,
@@ -1619,6 +1627,7 @@ impl Controller {
             task: Default::default(),
             profile_dir: profile_dir.to_owned(),
             company: Default::default(),
+            described: None,
             automated: Default::default(),
         }
     }
@@ -2003,7 +2012,24 @@ impl Controller {
             Cmd::PasswordConfirmed { id, copy, ok } => self.password_confirmed(id, copy, ok),
             Cmd::PasswordFileChosen(path) => self.import_passwords(path),
             Cmd::BrowserCreated(Role::ExtPopup, browser) => self.extension_popup_created(browser),
+            Cmd::Accessibility { voice_over } => {
+                let wanted = self.described.max(Some(voice_over));
+                if self.described != wanted {
+                    self.described = wanted;
+                    for (id, live) in &self.live {
+                        if let Some(browser) = live.view.browser() {
+                            self.describe(Role::Tab(*id), &browser);
+                        }
+                    }
+                    for view in [&self.sidebar, &self.palette, &self.peek] {
+                        if let Some(browser) = view.browser() {
+                            self.describe(Role::Sidebar, &browser);
+                        }
+                    }
+                }
+            }
             Cmd::BrowserCreated(role, browser) => {
+                self.describe(role, &browser);
                 if let Role::Tab(id) = role {
                     if self.automated.contains(&id) {
                         tell_automated(&browser);
@@ -2889,6 +2915,23 @@ impl Controller {
     }
 
     // ----- tabs -------------------------------------------------------------
+
+    /// Has Chromium tell macOS what's on a page (its texts, buttons and
+    /// address) once something wants to know. Pages in fap mode are only for
+    /// VoiceOver: other apps don't get to see them.
+    fn describe(&self, role: Role, browser: &Browser) {
+        let private = match role {
+            Role::Tab(id) => self.session.is_private_tab(id),
+            // It may have been opened from one.
+            Role::Popup => true,
+            _ => false,
+        };
+        if let (Some(voice_over), Some(host)) = (self.described, browser.host())
+            && (voice_over || !private)
+        {
+            host.set_accessibility_state(State::ENABLED);
+        }
+    }
 
     fn host(&self, id: TabId) -> Option<BrowserHost> {
         self.live.get(&id)?.view.browser()?.host()

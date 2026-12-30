@@ -7,6 +7,18 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- [Tweak](https://dobrinov.github.io/tools/tweak/) comes with Circle: point at
+  anything on a page and ask Claude Code about it, or have it changed (⌥⇧C, or
+  the puzzle button). It works together with the Tweak app, which also sees
+  what you point at in Circle. Turn it off at `circle://extensions`.
+
+### Fixed
+
+- macOS: VoiceOver, and apps that read other apps' windows, found nothing in
+  web pages. Pages in fap mode are only described to VoiceOver.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

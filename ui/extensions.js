@@ -15,11 +15,13 @@
   const toggle = (e) =>
     `<button class="switch" role="switch" data-do="enable" aria-checked="${e.enabled}" aria-label="Turn ${esc(e.name)} on or off"></button>`;
   const remove = (e) =>
-    removing === e.id
+    e.built_in
+      ? ""
+      : removing === e.id
       ? `<button class="button danger sure" data-do="remove" title="Click again to remove" aria-label="Click again to remove ${esc(e.name)}">Remove?</button>`
       : `<button class="button danger" data-do="remove">Remove</button>`;
   const reload = (e) =>
-    e.enabled ? `<button class="button icon-btn" data-do="reload" title="Reload" aria-label="Reload ${esc(e.name)}">${RELOAD}</button>` : "";
+    e.enabled && !e.built_in ? `<button class="button icon-btn" data-do="reload" title="Reload" aria-label="Reload ${esc(e.name)}">${RELOAD}</button>` : "";
   const status = (e) =>
     e.error
       ? `<small class="error">${esc(e.error)}</small>`
@@ -32,7 +34,7 @@
   const card = (e) => `<div class="card${e.enabled ? "" : " off"}" data-id="${esc(e.id)}">
       <div class="top">${icon(e)}
         <div class="about"><b>${esc(e.name)}</b><span class="version">${esc(e.version)}</span>
-          ${e.description ? `<p class="desc">${esc(e.description)}</p>` : ""}${e.from_store ? "" : "<small>Unpacked</small>"}${status(e)}</div>
+          ${e.description ? `<p class="desc">${esc(e.description)}</p>` : ""}${e.from_store ? "" : `<small>${e.built_in ? "Comes with Circle" : "Unpacked"}</small>`}${status(e)}</div>
       </div>
       <div class="actions"><button class="button" data-do="details">Details</button>${remove(e)}<span class="grow"></span>${reload(e)}${toggle(e)}</div>
     </div>`;
@@ -48,7 +50,7 @@
         ${row("Version", text(e.version))}
         ${row("What it can do", e.warnings.length ? `<ul>${e.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "<p>It needs no special permissions.</p>")}
         ${row("ID", text(e.id))}
-        ${row("Source", text(e.from_store ? "Chrome Web Store" : `Unpacked, loaded from ${e.path}`))}
+        ${row("Source", text(e.built_in ? "Comes with Circle" : e.from_store ? "Chrome Web Store" : `Unpacked, loaded from ${e.path}`))}
       </div>
       <div class="actions">${e.options && e.running ? '<button class="button" data-do="options">Options</button>' : ""}
         ${e.store ? '<button class="button" data-do="store">View in Chrome Web Store</button>' : ""}<span class="grow"></span>${remove(e)}</div>

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome to Tweak</title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="welcome.css">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+  <div class="page">
+    <header class="top">
+      <div class="brand"><span class="logo" aria-hidden="true"></span>Tweak</div>
+      <div class="status"><span class="status-dot" id="status-dot"></span><span id="status-text">Bridge not running</span></div>
+    </header>
+
+    <div class="layout">
+      <nav class="steps" aria-label="Setup steps">
+        <div class="steps-label">GET STARTED · <span id="progress">0 of 5</span></div>
+        <div id="step-list"></div>
+      </nav>
+
+      <main class="panel">
+        <!-- 1: what it is, with the simulated demo -->
+        <section data-step="1">
+          <div class="intro">
+            <div class="eyebrow">Welcome to Tweak</div>
+            <h1 class="hero">Your coding agent, directly in the browser.</h1>
+            <p class="lead">Point at any part of your running app. Ask which component renders it and how it works, or hand Claude Code a task. Watch the tour below, or click the app and try it. The agent here is simulated; in a minute you'll connect the real one.</p>
+          </div>
+          <div id="demo-sim"></div>
+        </section>
+
+        <!-- 2: the bridge -->
+        <section data-step="2" hidden>
+          <div class="narrow">
+            <div class="intro">
+              <div class="eyebrow">Step 2 of 5</div>
+              <h1>Start the bridge</h1>
+              <p class="lead">Tweak talks to Claude Code through a small bridge that runs on your machine. It needs the <code>claude</code> CLI on your PATH, signed in. Run this in the Tweak folder and keep the terminal open.</p>
+            </div>
+            <div class="cmd">
+              <code><span class="prompt">$ </span>npm install &amp;&amp; npm run bridge</code>
+              <button id="copy" class="cmd-copy">Copy</button>
+            </div>
+            <div id="waiting" class="waiting">
+              <span class="spin" aria-hidden="true"></span>
+              <div>Waiting for the bridge on <code>127.0.0.1:47321</code>. This page notices as soon as it starts.</div>
+              <button id="check" class="ghost">Check again</button>
+            </div>
+            <div id="connected" class="connected" hidden>
+              <span class="ok" aria-hidden="true"></span>
+              <div><strong>Connected to Claude Code</strong><span>The bridge is running. Keep that terminal open while you work.</span></div>
+            </div>
+            <details class="help">
+              <summary>Something not working?</summary>
+              <ul>
+                <li><code>claude: command not found</code>: install Claude Code, then run <code>claude</code> once to sign in.</li>
+                <li>Port 47321 in use: another bridge is already running. Close it, or keep using that one.</li>
+                <li>You can skip this for now. Comments you send wait as queued and go out when the bridge is back.</li>
+              </ul>
+            </details>
+          </div>
+        </section>
+
+        <!-- 3: pin and shortcut -->
+        <section data-step="3" hidden>
+          <div class="split">
+            <div class="intro">
+              <div class="eyebrow">Step 3 of 5</div>
+              <h1>Keep Tweak one click away</h1>
+              <p class="lead">Open the puzzle-piece menu in Chrome's toolbar and pin Tweak. Its icon shows the project for the site you're on, your open comments and history.</p>
+              <div class="tip">
+                <strong>Or skip the mouse</strong>
+                <div><kbd>⌥</kbd><kbd>⇧</kbd><kbd>C</kbd> shows or hides Tweak on any page</div>
+              </div>
+            </div>
+            <div class="chrome-mock" aria-hidden="true">
+              <div class="cm-bar"><span class="cm-url"></span><span class="cm-puzzle"></span></div>
+              <div class="cm-menu">
+                <div class="cm-title">Extensions</div>
+                <div class="cm-row"><span class="cm-ext"></span>Another extension</div>
+                <div class="cm-row tweak"><span class="logo small"></span>Tweak<span class="cm-pin"></span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4: the same thing with the real agent -->
+        <section data-step="4" hidden>
+          <div class="intro">
+            <div class="eyebrow">Step 4 of 5</div>
+            <h1>Now with your real agent</h1>
+            <p class="lead">This practice app runs from a scratch folder the bridge set up (<code>~/.tweak/playground</code>), so none of your projects change. Tweak is open inside it: press the orange button, click anything, and ask about the code or give Claude Code a task.</p>
+          </div>
+          <div id="live" hidden>
+            <div class="live-head">
+              <span class="badge live"><span class="badge-dot"></span>Live: Claude Code on your machine</span>
+              <span class="flex"></span>
+              <a id="open-tab" class="ghost" target="_blank" rel="noopener">Open in a tab</a>
+              <button id="reset-playground" class="ghost">Reset the app</button>
+            </div>
+            <iframe id="playground" title="Practice app with Tweak"></iframe>
+            <p class="fine">Try “Which component renders this?” on a product card, or “Show each notebook's price from products.json”.</p>
+          </div>
+          <div id="offline">
+            <div class="notice">
+              <div><strong>The bridge isn't running</strong>, so the app below is still the simulation.</div>
+              <button id="to-bridge" class="ghost">Start the bridge</button>
+            </div>
+            <div id="demo-play"></div>
+          </div>
+        </section>
+
+        <!-- 5: done -->
+        <section data-step="5" hidden>
+          <div class="intro">
+            <div class="eyebrow green">You're set</div>
+            <h1>Four ways to work on a page</h1>
+            <p class="lead">Open your app and press <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>C</kbd>. Then one key picks the tool.</p>
+          </div>
+          <div class="tools">
+            <div class="tool"><div class="tool-top"><span class="swatch edit"></span><kbd>C</kbd></div><strong>Edit</strong><p>Hand the agent a task. It changes the code in the repo serving the page.</p></div>
+            <div class="tool"><div class="tool-top"><span class="swatch ask"></span><kbd>Tab</kbd></div><strong>Ask</strong><p>Which component renders this? How does it work? Answers cite files and stay on an amber pin.</p></div>
+            <div class="tool"><div class="tool-top"><span class="swatch retouch"></span><kbd>R</kbd></div><strong>Retouch</strong><p>Change this tab only, no code touched. Handy right before a screenshot.</p></div>
+            <div class="tool"><div class="tool-top"><span class="swatch shot"></span><kbd>S</kbd></div><strong>Screenshot</strong><p>Area, element or whole page, framed in a browser window and saved to your Desktop.</p></div>
+          </div>
+          <div class="keys">
+            <span><kbd>L</kbd>All comments on the page</span>
+            <span><kbd>B</kbd>Hold to see before</span>
+            <span><kbd>H</kbd>Show resolved pins</span>
+            <span><kbd>Tab</kbd>Edit ⇄ Ask</span>
+          </div>
+        </section>
+
+        <footer class="foot">
+          <button id="back" class="ghost big">Back</button>
+          <span class="flex"></span>
+          <button id="skip" class="ghost big muted">Skip for now</button>
+          <button id="next" class="dark big">Continue</button>
+          <button id="finish" class="accent big" hidden>Start building</button>
+        </footer>
+      </main>
+    </div>
+  </div>
+  <script src="welcome.js" type="module"></script>
+</body>
+</html>

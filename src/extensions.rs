@@ -35,6 +35,38 @@ const BRIDGE_FILES: &[(&str, &str)] = &[
         include_str!("../resources/ext-bridge/bridge.js"),
     ),
 ];
+
+/// Tweak, the extension for commenting on pages that comes with Circle. Its
+/// files are a copy: `cargo xtask tweak` updates them.
+pub const TWEAK_ID: &str = "jaheaecaindbjfpifhkofhblphhilanm";
+macro_rules! tweak_file {
+    ($name:literal) => {
+        (
+            $name,
+            include_bytes!(concat!("../resources/tweak/", $name)).as_slice(),
+        )
+    };
+}
+const TWEAK_FILES: &[(&str, &[u8])] = &[
+    tweak_file!("manifest.json"),
+    tweak_file!("background.js"),
+    tweak_file!("content.js"),
+    tweak_file!("inspect.js"),
+    tweak_file!("popup.html"),
+    tweak_file!("popup.css"),
+    tweak_file!("popup.js"),
+    tweak_file!("welcome.html"),
+    tweak_file!("welcome.css"),
+    tweak_file!("welcome.js"),
+    tweak_file!("demo.css"),
+    tweak_file!("demo.js"),
+    tweak_file!("icons/16.png"),
+    tweak_file!("icons/32.png"),
+    tweak_file!("icons/48.png"),
+    tweak_file!("icons/128.png"),
+    tweak_file!("icons/logo.svg"),
+];
+
 /// The console message the bridge's content script sends with a page's
 /// Chrome tab id.
 pub const TAB_PING: &str = "__circle_tab__ ";
@@ -189,6 +221,43 @@ impl Registry {
                 }
             }
         }
+    }
+
+    /// Whether this is the copy of Tweak that comes with Circle, and not one
+    /// a developer loaded in its place.
+    pub fn is_built_in(&self, extension: &Extension) -> bool {
+        extension.id == TWEAK_ID && extension.path == self.dir.join(".tweak")
+    }
+
+    /// Writes the files of the extension that comes with Circle, and adds it
+    /// to the list: on, until the person turns it off.
+    pub fn add_built_in(&mut self) -> Result<(), String> {
+        let dir = self.dir.join(".tweak");
+        for (name, contents) in TWEAK_FILES {
+            let path = dir.join(name);
+            // A file that stays as it was keeps its time: see `fingerprint`.
+            if fs::read(&path).ok().as_deref() != Some(*contents) {
+                let folder = path.parent().unwrap_or(&dir);
+                fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+                fs::write(&path, contents).map_err(|e| e.to_string())?;
+            }
+        }
+        let version = Manifest::read(&dir)?.version;
+        match self.items.iter_mut().find(|e| e.id == TWEAK_ID) {
+            Some(e) if e.path != dir || e.version == version => return Ok(()),
+            Some(e) => e.version = version,
+            None => self.items.push(Extension {
+                id: TWEAK_ID.to_owned(),
+                version,
+                path: dir,
+                from_store: false,
+                enabled: true,
+                pinned: false,
+                installed: crate::model::now(),
+                scripts: None,
+            }),
+        }
+        self.save()
     }
 
     /// Writes the bridge extension's files and returns its folder.
@@ -947,6 +1016,54 @@ mod tests {
         let der = decode_base64(key);
         assert_eq!(id_from_key(&der), BRIDGE_ID);
         assert_eq!(base64(&der), key);
+    }
+
+    #[test]
+    fn tweak_comes_with_circle() {
+        let manifest: Value = serde_json::from_slice(TWEAK_FILES[0].1).unwrap();
+        let key = manifest["key"].as_str().unwrap();
+        assert_eq!(id_from_key(&decode_base64(key)), TWEAK_ID);
+        // Every file is in the list.
+        fn count(dir: &Path) -> usize {
+            fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .map(|e| match e.path() {
+                    path if path.is_dir() => count(&path),
+                    _ => 1,
+                })
+                .sum()
+        }
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/tweak");
+        assert_eq!(count(&source), TWEAK_FILES.len());
+
+        let profile = std::env::temp_dir().join(format!("circle-tweak-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&profile);
+        let mut registry = Registry::load(&profile);
+        registry.add_built_in().unwrap();
+        let tweak = registry.get(TWEAK_ID).unwrap().clone();
+        assert!(tweak.enabled && registry.is_built_in(&tweak));
+        assert!(tweak.path.join("icons/32.png").exists());
+
+        // Turned off, it stays off; an older copy is brought up to date.
+        registry.get_mut(TWEAK_ID).unwrap().enabled = false;
+        registry.get_mut(TWEAK_ID).unwrap().version = "0.0.1".into();
+        fs::write(tweak.path.join("content.js"), "old").unwrap();
+        registry.save().unwrap();
+        let mut registry = Registry::load(&profile);
+        registry.tidy();
+        registry.add_built_in().unwrap();
+        let again = registry.get(TWEAK_ID).unwrap();
+        assert!(!again.enabled);
+        assert_eq!(again.version, tweak.version);
+        assert_ne!(fs::read(tweak.path.join("content.js")).unwrap(), b"old");
+
+        // A developer's own copy takes its place.
+        registry.get_mut(TWEAK_ID).unwrap().path = profile.join("mine");
+        registry.add_built_in().unwrap();
+        let mine = registry.get(TWEAK_ID).unwrap();
+        assert!(mine.path.ends_with("mine") && !registry.is_built_in(mine));
+        fs::remove_dir_all(&profile).unwrap();
     }
 
     fn decode_base64(text: &str) -> Vec<u8> {

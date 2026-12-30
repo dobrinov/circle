@@ -27,7 +27,7 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath};
-use objc2_foundation::{NSArray, NSData, NSDate, NSString, NSURL, ns_string};
+use objc2_foundation::{NSArray, NSData, NSDate, NSNumber, NSString, NSURL, ns_string};
 use objc2_quartz_core::{CALayer, CAShapeLayer, CATransaction, kCAFillRuleEvenOdd};
 use std::{
     cell::{Cell, RefCell},
@@ -967,6 +967,27 @@ define_class!(
         #[unsafe(method(cancelTerminate:))]
         unsafe fn cancel_terminate(&self, _sender: Option<&AnyObject>) {
             controller::cancel_close();
+        }
+
+        /// VoiceOver sets the first of these when it starts, and apps that
+        /// look into other apps' windows the second. Describing every page to
+        /// them costs time, so Chromium only does it once it's asked to.
+        #[unsafe(method(accessibilitySetValue:forAttribute:))]
+        unsafe fn accessibility_set_value(
+            &self,
+            value: Option<&AnyObject>,
+            attribute: &NSString,
+        ) {
+            let voice_over = attribute.isEqualToString(ns_string!("AXEnhancedUserInterface"));
+            if voice_over || attribute.isEqualToString(ns_string!("AXManualAccessibility")) {
+                let on = value.and_then(|v| v.downcast_ref::<NSNumber>());
+                if on.is_some_and(|v| v.boolValue()) {
+                    controller::dispatch(controller::Cmd::Accessibility { voice_over });
+                }
+            }
+            let _: () = unsafe {
+                msg_send![super(self), accessibilitySetValue: value, forAttribute: attribute]
+            };
         }
     }
 

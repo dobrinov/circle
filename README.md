@@ -33,6 +33,10 @@ Written in Rust on top of Chromium via the
 - **Chrome extensions**: add them from their Chrome Web Store page, open them
   from the puzzle button next to the address, manage them at
   `circle://extensions`
+- **Tweak** built in: point at anything on a page (`⌥⇧C`) and ask Claude Code
+  about it, or have it changed when the site runs on your machine. The
+  [Tweak app](https://dobrinov.github.io/tools/tweak/) connects it to the agent,
+  and does the same in every other app
 - **Find in page** (`⌘F`), downloads list, site permission prompts in the sidebar
 - Drag tabs between favorites, pinned, today and other spaces; right-click for more
 - **Developer tools** (`⌥⌘I`, View › Developer, or right-click › Inspect Element),
@@ -178,6 +182,9 @@ Download Circle from the [website](https://dobrinov.github.io/tools/circle/) or
 tracks `main`. What changed is in [CHANGELOG.md](CHANGELOG.md), and how
 builds and releases work (platforms, channels, signing, the website) is in
 [RELEASING.md](RELEASING.md).
+
+Tweak's extension in `resources/tweak` is a copy: `cargo xtask tweak` updates it
+from a checkout next to this one (or from the folder you name).
 
 ## How it is put together
 

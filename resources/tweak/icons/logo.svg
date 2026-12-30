@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Tweak: one comment pin on the dark tile the other tools use -->
+  <rect width="64" height="64" rx="14" fill="#10141d"/>
+  <path d="M32 15a17 17 0 0 1 0 34H19.5a4.5 4.5 0 0 1-4.5-4.5V32a17 17 0 0 1 17-17z" fill="#3fb950"/>
+</svg>

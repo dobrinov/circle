@@ -76,6 +76,9 @@ impl Controller {
         if !engine::available() {
             return false;
         }
+        if let Err(err) = self.ext.add_built_in() {
+            eprintln!("circle: couldn't add Tweak: {err}");
+        }
         let enabled: Vec<Extension> = self
             .ext
             .items
@@ -771,6 +774,7 @@ impl Controller {
                     "description": manifest.description,
                     "version": manifest.version,
                     "from_store": e.from_store,
+                    "built_in": self.ext.is_built_in(e),
                     "path": (!e.from_store).then(|| e.path.display().to_string()),
                     "enabled": e.enabled,
                     "running": loaded.is_some(),
@@ -827,7 +831,8 @@ impl Controller {
     }
 
     pub(super) fn remove_extension(&mut self, id: String) {
-        if self.ext.get(&id).is_none() {
+        // What comes with Circle can only be turned off.
+        if self.ext.get(&id).is_none_or(|e| self.ext.is_built_in(e)) {
             return;
         }
         if self.ext_popup.as_ref().is_some_and(|p| p.id == id) {
