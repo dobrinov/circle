@@ -11,7 +11,10 @@
   let busy = false; // dragging or renaming: defer re-renders
   let addressEdit = null; // the address being edited in place
   let lastToast = 0;
-  let botTimer = null; // the agent's pointer in the sidebar
+
+  const figures = new CSSStyleSheet();
+  figures.replaceSync(agentFigure.css);
+  document.adoptedStyleSheets.push(figures);
 
   const space = () => state.spaces[state.active_space];
   const spaceTabs = (s) => [...s.folders.flatMap((f) => f.tabs), ...s.pinned, ...s.tabs];
@@ -289,7 +292,7 @@
     }
     const figure = agent.pointer && ["elsewhere", "waiting", "paused"].includes(agent.state);
     circle.html($("agent"), agent.enabled && agent.active
-      ? `${figure ? `<span class="bot" data-state="${circle.esc(agent.state)}"></span>` : `<span class="pulse ${circle.esc(agent.state)}"></span>`}<span class="grow"><b class="ellipsis" title="${circle.esc(says[0])}">${circle.esc(says[0])}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="stop_agent" title="${agent.task ? "End this task" : "Turn off agent control"}">Stop</button></span>`
+      ? `${figure ? `<span class="bot">${agentFigure.svg({ waiting: "wait", paused: "rest" }[agent.state] || "think")}</span>` : `<span class="pulse ${circle.esc(agent.state)}"></span>`}<span class="grow"><b class="ellipsis" title="${circle.esc(says[0])}">${circle.esc(says[0])}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="stop_agent" title="${agent.task ? "End this task" : "Turn off agent control"}">Stop</button></span>`
       : "");
 
     // What came of the last task.
@@ -297,23 +300,6 @@
     circle.html($("task"), done
       ? `<b class="ellipsis" title="${circle.esc(done.title)}">${circle.esc(done.title)}</b><button class="x" data-agent="dismiss_task" title="Close" aria-label="Close">${X_ICON}</button><p class="${done.ok ? "" : "bad"}">${circle.esc(done.text)}</p><span class="buttons">${done.reply ? '<button data-agent="reply_task">Reply</button>' : ""}<button data-agent="copy_task">Copy</button></span>`
       : "");
-
-    // The agent's pointer is here while its page isn't showing, or has to wait.
-    if (!$("agent").querySelector(".bot")) {
-      clearInterval(botTimer);
-      botTimer = null;
-    } else if (!botTimer) {
-      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const draw = () => {
-        const bot = $("agent").querySelector(".bot");
-        // As in agent-pointer.js: first frame, how many, and ms for each.
-        const [first, count, ms] = { waiting: [101, 20, 110], paused: [121, 12, 200] }[bot?.dataset.state] || [35, 10, 90];
-        const frame = first + (still ? 0 : Math.floor(Date.now() / ms) % count);
-        if (bot) bot.style.backgroundPosition = `${-(frame % 10) * 40}px ${-Math.floor(frame / 10) * 40}px`;
-      };
-      botTimer = setInterval(draw, 90);
-      draw();
-    }
 
     // A recording in progress, with its running time.
     // A bug report being recorded.

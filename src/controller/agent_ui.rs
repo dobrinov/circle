@@ -23,8 +23,11 @@ const WATCH_JS: &str = include_str!("../../ui/agent-watch.js");
 const WATCH_WORLD: &str = "circle-agent-watch";
 /// The pointer that shows what the agent does, with its pictures in it.
 fn pointer_js() -> String {
-    let sheet = crate::extensions::base64(include_bytes!("../../ui/agent-pointer.webp"));
-    include_str!("../../ui/agent-pointer.js").replacen("__SHEET__\"", &format!("{sheet}\""), 1)
+    format!(
+        "{}\n{}",
+        include_str!("../../ui/agent-figure.js"),
+        include_str!("../../ui/agent-pointer.js")
+    )
 }
 /// The function through which the watcher reports to Circle.
 pub const WATCH_CALL: &str = "circleWatch";

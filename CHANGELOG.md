@@ -7,6 +7,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Changed
+
+- The pointer that shows what an AI agent is doing is simpler: one flat, dark shape
+  instead of shiny figures in 3D.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added

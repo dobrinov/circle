@@ -4,67 +4,32 @@
 // busy on the page, a question mark when stuck.
 //
 // Runs in an isolated world, in a closed shadow root that ignores the mouse.
-// Its pictures are frames of 224 px, ten in a row. Circle fills in `__SHEET__`.
+// What it looks like is in agent-figure.js, which Circle puts in front.
 (() => {
   // Two requests can both find it missing.
   if (!document.documentElement || window.__circlePointer) return;
-  // First frame, how many, and how many a second.
-  const CLIPS = {
-    think: [0, 16, 8],
-    fly: [16, 9, 0],
-    tap: [25, 10, 20],
-    type: [35, 10, 16],
-    read: [45, 14, 8],
-    scroll: [59, 10, 14],
-    rise: [69, 10, 14],
-    load: [79, 12, 14],
-    look: [91, 10, 10],
-    wait: [101, 20, 9],
-    rest: [121, 12, 5],
-    done: [133, 13, 12],
-    oops: [146, 14, 12],
-  };
-  // One movement each; the rest go round and round.
-  const ONCE = ["tap", "done"];
-  const [FRAME, COLUMNS, SIZE] = [224, 10, 112];
-  // Where its tip is in the picture, as a share of it.
-  const TIP = { tap: [0.426, 0.196], type: [0.5, 0.151] };
+  const SIZE = 72;
+  // Where the tip is in the figure, as a share of it.
+  const TIP = { tap: [0.5, 0.05], type: [0.5, 0.11] };
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
   const host = document.createElement("div");
   host.style.cssText = "all: initial; position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; contain: strict;";
   const root = host.attachShadow({ mode: "closed" });
   root.innerHTML = `<style>
-    .bot { position: absolute; left: 0; top: 0; width: ${SIZE}px; height: ${SIZE}px; will-change: transform; transition: opacity 0.25s; }
-    canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .shadow { position: absolute; left: 34%; top: 97%; width: 32%; height: 7%; border-radius: 50%; background: radial-gradient(closest-side, rgb(20 25 50 / 0.32), transparent); }
-    .tap { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 2.5px solid rgb(47 123 255 / 0.9); animation: tap 0.5s ease-out forwards; }
-    .spark { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: rgb(79 125 255 / 0.75); animation: spark 0.55s ease-out forwards; }
-    @keyframes spark { to { transform: translateY(10px) scale(0.1); opacity: 0; } }
-    @keyframes tap { from { transform: scale(0.2); } to { transform: scale(1.3); opacity: 0; } }
-  </style><div class="bot"><div class="shadow"></div><canvas width="${FRAME}" height="${FRAME}"></canvas></div>`;
+    .bot { position: absolute; left: 0; top: 0; width: ${SIZE}px; height: ${SIZE}px; will-change: transform; }
+    ${agentFigure.css}
+    .ring { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 2.5px solid #3b7dff; animation: ring 0.5s ease-out forwards; }
+    @keyframes ring { from { transform: scale(0.2); } to { transform: scale(1.3); opacity: 0; } }
+  </style><div class="bot"></div>`;
   const bot = root.querySelector(".bot");
-  const shadow = root.querySelector(".shadow");
-  const canvas = root.querySelector("canvas");
-  const paint = canvas.getContext("2d");
 
-  const pictures = new Blob([Uint8Array.from(atob("__SHEET__"), (c) => c.charCodeAt(0))], { type: "image/webp" });
-  let sheet = null;
-  // Unpacked they take 30 MB, so only while it is on the page.
   const enter = () => {
     if (host.isConnected) return;
     document.documentElement.append(host);
-    createImageBitmap(pictures).then((image) => {
-      sheet?.close();
-      sheet = image;
-      drawn = "";
-      if (!host.isConnected) exit();
-    });
   };
   const exit = () => {
     host.remove();
-    sheet?.close();
-    sheet = null;
     leaving = false;
     x = -SIZE;
     flight = null;
@@ -79,13 +44,12 @@
   let next = performance.now() + 2500;
   let leaving = false;
   let farewell = false; // leaves after this act
-  let drawn = "";
   let frame = 0;
-  let sparked = 0;
 
-  const add = (kind, left, top) => {
+  /** Where it clicked. */
+  const ring = (left, top) => {
     const mark = document.createElement("div");
-    mark.className = kind;
+    mark.className = "ring";
     [mark.style.left, mark.style.top] = [`${left}px`, `${top}px`];
     root.prepend(mark);
     mark.addEventListener("animationend", () => mark.remove());
@@ -109,34 +73,29 @@
     goTo(clamp(tx, 0, w), clamp(ty, 0, h), 1100 + Math.random() * 700);
   };
 
-  let shape = "";
-  // It pops as it turns into something else.
-  const turnInto = (clip) => {
-    if (clip === shape) return;
-    shape = clip;
-    if (!calm.matches) canvas.animate({ transform: ["scale(0.55)", "scale(1.12)", "none"] }, { duration: 220, easing: "ease-out" });
-  };
-
-  const draw = (index, mirrored) => {
-    const key = `${index}${mirrored}`;
-    if (!sheet || key === drawn) return;
-    drawn = key;
-    paint.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? FRAME : 0, 0);
-    paint.clearRect(0, 0, FRAME, FRAME);
-    paint.drawImage(sheet, (index % COLUMNS) * FRAME, Math.floor(index / COLUMNS) * FRAME, FRAME, FRAME, 0, 0, FRAME, FRAME);
+  let shape = null;
+  // It pops as it turns into something else. `once` tells two of the same
+  // act apart, whose movements start over.
+  const turnInto = (clip, mirrored, once) => {
+    const next = `${clip} ${mirrored} ${once || ""}`;
+    if (next === shape) return;
+    const popped = shape?.split(" ")[0] !== clip;
+    shape = next;
+    bot.innerHTML = agentFigure.svg(clip);
+    const figure = bot.firstElementChild;
+    if (mirrored) figure.style.transform = "scaleX(-1)";
+    if (popped && !calm.matches) bot.animate({ scale: ["0.6", "1.1", "1"] }, { duration: 220, easing: "ease-out" });
   };
 
   const step = (now) => {
     frame = 0;
     if (!host.isConnected) return;
-    let lean = 0;
     if (flight) {
       const t = Math.min(1, (now - flight.start) / flight.ms);
       const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
       const [dx, dy] = [flight.to[0] - flight.from[0], flight.to[1] - flight.from[1]];
       x = flight.from[0] + dx * eased;
       y = flight.from[1] + dy * eased - Math.sin(Math.PI * t) * Math.min(26, Math.abs(dx) * 0.08);
-      lean = clamp(dx / 160, -1, 1) * Math.sin(Math.PI * t);
       if (t === 1) {
         flight = null;
         if (leaving) return exit();
@@ -145,13 +104,10 @@
       }
     }
     if (flight) {
-      const [first] = CLIPS.fly;
       turnInto("fly");
-      if (now - sparked > 35) {
-        sparked = now;
-        add("spark", x + SIZE * (0.4 + 0.2 * Math.random()), y + SIZE * (0.5 + 0.25 * Math.random()));
-      }
-      draw(first + 4 + Math.round(lean * 4), false);
+      // It looks up and to the left when it isn't turned.
+      const [dx, dy] = [flight.to[0] - flight.from[0], flight.to[1] - flight.from[1]];
+      bot.firstElementChild.style.setProperty("--aim", `${(Math.atan2(dy, dx) * 180) / Math.PI + 135}deg`);
     } else {
       if (act && now > act.until) {
         act = null;
@@ -163,21 +119,15 @@
         }
       }
       const clip = act?.clip || mood;
-      const [first, count, speed] = CLIPS[clip];
-      turnInto(clip);
-      const at = Math.floor(((now - (act?.start || 0)) / 1000) * speed);
-      if (ONCE.includes(act?.clip)) {
-        draw(first + Math.min(at, count - 1), flip);
-        if (act.clip === "tap" && at >= 4 && !act.shown) {
-          act.shown = true;
-          add("tap", act.x, act.y);
-        }
-      } else draw(calm.matches ? first : first + (at % count), act ? flip : false);
+      turnInto(clip, act && flip, act?.start);
+      if (act?.clip === "tap" && now - act.start > 200 && !act.shown) {
+        act.shown = true;
+        ring(act.x, act.y);
+      }
       if (!act && mood === "think" && now > next && !calm.matches) wander();
     }
-    const bob = calm.matches || act?.clip === "tap" ? 0 : Math.sin(now / 420) * (mood === "rest" ? 1.5 : 4);
+    const bob = calm.matches || act?.clip === "tap" ? 0 : Math.sin(now / 420) * (mood === "rest" ? 1 : 3);
     bot.style.transform = `translate(${x}px, ${y + bob}px)`;
-    shadow.style.transform = `translateY(${-bob}px) scale(${1 + bob / 30})`;
     run();
   };
   const run = () => {

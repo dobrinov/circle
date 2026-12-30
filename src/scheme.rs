@@ -245,9 +245,9 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../resources/icons/circle-128.png"),
     ),
     (
-        "/agent-pointer.webp",
-        "image/webp",
-        include_bytes!("../ui/agent-pointer.webp"),
+        "/agent-figure.js",
+        "text/javascript",
+        include_bytes!("../ui/agent-figure.js"),
     ),
 ];
 
