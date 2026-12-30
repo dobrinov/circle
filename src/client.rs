@@ -1113,6 +1113,7 @@ wrap_drag_handler! {
 const MENU_INSPECT: c_int = 26500;
 const MENU_COPY_IMAGE: c_int = 26501;
 const MENU_COPY_IMAGE_URL: c_int = 26502;
+const MENU_GIVE_TASK: c_int = 26503;
 
 /// CEF adds this (its MENU_ID_CUSTOM_FIRST) to the ids of a page's own menu
 /// items, but not to those in submenus.
@@ -1177,7 +1178,7 @@ wrap_context_menu_handler! {
                 }
                 return;
             }
-            let (Role::Tab(_), Some(model)) = (self.role, model) else {
+            let (Role::Tab(tab), Some(model)) = (self.role, model) else {
                 return;
             };
             if let Some(params) = params
@@ -1199,6 +1200,9 @@ wrap_context_menu_handler! {
             }
             if model.count() > 0 {
                 model.add_separator();
+            }
+            if !controller::tab_is_private(tab) {
+                model.add_item(MENU_GIVE_TASK, Some(&CefString::from("Give an Agent a Task…")));
             }
             model.add_item(MENU_INSPECT, Some(&CefString::from("Inspect Element")));
         }
@@ -1225,6 +1229,7 @@ wrap_context_menu_handler! {
             };
             let image = || string(Some(&CefString::from(&params.source_url())));
             let cmd = match command_id {
+                MENU_GIVE_TASK => Cmd::Action(controller::Action::GiveTask),
                 MENU_INSPECT => Cmd::Inspect(tab, Point { x: params.xcoord(), y: params.ycoord() }),
                 MENU_COPY_IMAGE => Cmd::CopyImage(tab, image()),
                 MENU_COPY_IMAGE_URL => Cmd::CopyImageUrl(image()),

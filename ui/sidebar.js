@@ -275,8 +275,18 @@
       elsewhere: '<button data-agent="show_agent_tab" title="Go to the agent\'s tab">Show</button><button data-agent="pause_agent" title="Keep the agent from doing anything for now">Pause</button>',
       paused: '<button data-agent="continue_agent">Continue</button>',
     }[agent.state] || '<button data-agent="pause_agent" title="Keep the agent from doing anything for now">Pause</button>';
+    if (agent.task && (agent.state === "here" || agent.state === "elsewhere")) {
+      [says[0], says[1]] = [agent.task.title, agent.task.step];
+    }
+    const figure = agent.helper !== "off" && agent.state === "elsewhere";
     circle.html($("agent"), agent.enabled && agent.active
-      ? `${agent.robot && agent.state === "elsewhere" ? '<span class="bot"></span>' : `<span class="pulse ${circle.esc(agent.state)}"></span>`}<span class="grow"><b>${says[0]}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="toggle_agent_access" title="Turn off agent control">Stop</button></span>`
+      ? `${figure ? `<span class="bot" style="background-image: url(helpers/${circle.esc(agent.helper)}.webp)"></span>` : `<span class="pulse ${circle.esc(agent.state)}"></span>`}<span class="grow"><b class="ellipsis" title="${circle.esc(says[0])}">${circle.esc(says[0])}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="stop_agent" title="${agent.task ? "End this task" : "Turn off agent control"}">Stop</button></span>`
+      : "");
+
+    // What came of the last task.
+    const done = state.task;
+    circle.html($("task"), done
+      ? `<b class="ellipsis" title="${circle.esc(done.title)}">${circle.esc(done.title)}</b><button class="x" data-agent="dismiss_task" title="Close" aria-label="Close">${X_ICON}</button><p class="${done.ok ? "" : "bad"}">${circle.esc(done.text)}</p><span class="buttons">${done.reply ? '<button data-agent="reply_task">Reply</button>' : ""}<button data-agent="copy_task">Copy</button></span>`
       : "");
 
     // The agent's robot types here while its page isn't showing.

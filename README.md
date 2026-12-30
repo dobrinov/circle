@@ -88,6 +88,7 @@ Keyboard shortcuts use `⌘` on macOS and `Ctrl` elsewhere.
 | `⌘⇧=` | Toggle split view |
 | `⌘⇧\` | Collapse the other side of a split view, or bring it back |
 | `⌘F` | Find in page |
+| `⌘J` | Give an agent a task on this page |
 | `⌘⇧C` | Copy URL |
 | `⌘⇧[` `⌘⇧]`, `⌘R` | Back, forward, reload |
 | `⌘⌥I` / `F12` | Developer tools |
@@ -98,6 +99,14 @@ Keyboard shortcuts use `⌘` on macOS and `Ctrl` elsewhere.
 Circle can be controlled by AI agents through the
 [Model Context Protocol](https://modelcontextprotocol.io). It is off by
 default:
+
+The quick way: press `⌘J` (`Ctrl+J` elsewhere) on a page and type a task. Circle
+runs [Claude Code](https://claude.com/claude-code) from your computer on it, with
+a key that stops working when the task ends. It gets Circle's tools only, no files or
+commands, unless you start it in a folder; there it may also change files, and
+anything it would have to ask permission for is refused.
+
+To let an agent you started yourself use Circle:
 
 1. In Circle, open the command bar (`⌘T`) and run **Allow Agent Control**.
    While an agent is acting, the sidebar shows **Agent in control** with
@@ -182,6 +191,7 @@ src/
   views.rs   CEF Views window and browser view delegates
   scheme.rs  circle://ui/ — serves the UI and receives its commands
   remote.rs  local CDP bridge: DevTools windows and the agent API
+  harness.rs runs Claude Code on a task given in Circle
   agent.rs   agent commands (tabs, snapshot, click, type, screenshot, …)
   model.rs   the persisted session (plain data, unit tested)
   keys.rs    keyboard shortcuts

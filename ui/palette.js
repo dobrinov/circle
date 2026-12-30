@@ -11,6 +11,8 @@
     go: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
     cmd: '<svg viewBox="0 0 24 24"><path d="M8 5.5a2.5 2.5 0 1 0-2.5 2.5h13A2.5 2.5 0 1 0 16 5.5v13a2.5 2.5 0 1 0 2.5-2.5h-13A2.5 2.5 0 1 0 8 18.5z"/></svg>',
     history: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></svg>',
+    robot: '<svg viewBox="0 0 24 24"><rect x="4.5" y="7" width="15" height="11" rx="4.5"/><path d="M12 7V4M9.5 12v1M14.5 12v1"/></svg>',
+    folder: '<svg viewBox="0 0 24 24"><path d="M4 7.5a2 2 0 0 1 2-2h3.5l2 2H18a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>',
     closed: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v4h4"/></svg>',
   };
 
@@ -24,6 +26,7 @@
   let selected = 0;
   let openedAt = 0;
   let lastHeight = 0;
+  let task = null; // what a task is about, in that mode
   let words = [];
 
   const mac = () => state?.platform === "macos";
@@ -31,6 +34,7 @@
     /^[a-z][a-z0-9+.-]*:/i.test(text) || (!/\s/.test(text) && /^[^/]+\.[a-z]{2,}(?::\d+)?(\/.*)?$/i.test(text)) || /^localhost(:\d+)?/.test(text);
 
   const COMMANDS = [
+    ["Give an Agent a Task…", () => circle.action("give_task")],
     ["New Space", () => circle.send({ cmd: "new_space" })],
     ["Toggle Sidebar", () => circle.action("toggle_sidebar")],
     [() => (state?.split ? "Separate Split View" : "Split View"), () => circle.action(state?.split ? "unsplit" : "toggle_split")],
@@ -84,6 +88,7 @@
 
   circle.open = (opts) => {
     mode = opts.mode;
+    task = opts.task;
     openedAt = Date.now();
     const backdrop = !!opts.backdrop;
     document.body.className = backdrop ? "backdrop" : mode === "find" ? "find" : "";
@@ -100,6 +105,7 @@
       find: "Find in page",
       spotlight: "Search tabs, history or the web",
       edit: "Enter an address or search",
+      task: task?.reply ? "Reply to the agent" : task?.tab ? "What should the agent do on this page?" : "What should the agent do?",
     }[mode] || "Search or enter an address";
     if (mode === "settings") {
       openSettings();
@@ -231,6 +237,7 @@
     const query = text.trim();
     const out = [];
     if (!state) return out;
+    if (mode === "task") return taskItems(query);
     const newTab = mode !== "edit";
     const spotlight = mode === "spotlight";
 
@@ -376,6 +383,20 @@
     return out;
   }
 
+  // Ways to start the task being typed.
+  function taskItems(text) {
+    const start = (folder) => () => text && circle.send({ cmd: "start_task", text, folder });
+    if (task?.reply) {
+      return [{ kind: "top", glyph: GLYPHS.robot, title: "Reply to Claude Code", meta: `About: ${task.title}`, hint: "Send", run: start("none") }];
+    }
+    const name = (path) => path.split(/[\\/]/).filter(Boolean).pop() || path;
+    const out = [{ kind: "top", glyph: GLYPHS.robot, title: "Start Claude Code", meta: task?.tab ? `On “${task.tab}”, only in the browser` : "Only in the browser", hint: "Start", run: start("none") }];
+    out.push({ group: "Let it change files too" });
+    if (task?.folder) out.push({ glyph: GLYPHS.folder, title: `Start in ${name(task.folder)}`, meta: task.folder, hint: "Start", run: start("last") });
+    out.push({ glyph: GLYPHS.folder, title: "Start in a folder…", hint: "Choose", run: start("choose") });
+    return out;
+  }
+
   // An address without the parts nobody types.
   function address(url) {
     return url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
@@ -456,7 +477,7 @@
     if (mode === "spotlight" && !input.value.trim()) {
       hints.push(["↵", "Switch"], [mac() ? "⌃1–9" : "Alt+1–9", "Space"]);
     } else {
-      hints.push(["↵", "Open"]);
+      hints.push(["↵", mode === "task" ? "Start" : "Open"]);
       if (mode === "edit") hints.push([`${mod}↵`, "In new tab"]);
     }
     $("keys").innerHTML = hints.map(([key, label]) => `<span><span class="key">${key}</span>${label}</span>`).join("");
@@ -468,7 +489,7 @@
       items = [];
       list.innerHTML = "";
     } else {
-      words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      words = mode === "task" ? [] : input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       items = buildItems(input.value);
       const runnable = items.filter((i) => !i.group);
       // Just opened, the first recent tab is selected, not the spaces.
@@ -528,7 +549,7 @@
   function fetchHistory() {
     historyLoading = null;
     const query = input.value.trim();
-    if (mode === "find" || mode === "edit" || !query) return null;
+    if (mode === "find" || mode === "edit" || mode === "task" || !query) return null;
     const loading = (async () => {
       try {
         const params = new URLSearchParams({ q: query, limit: 60, best: mode === "spotlight" ? 8 : 0 });

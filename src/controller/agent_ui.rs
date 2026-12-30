@@ -15,17 +15,28 @@
 use super::*;
 use crate::{agent, remote, usage};
 use std::{
-    sync::{LazyLock, mpsc::Sender},
+    sync::mpsc::Sender,
     time::{Duration, Instant},
 };
 
 const WATCH_JS: &str = include_str!("../../ui/agent-watch.js");
 const WATCH_WORLD: &str = "circle-agent-watch";
-/// The robot, with its pictures in it.
-static ROBOT_JS: LazyLock<String> = LazyLock::new(|| {
-    let sheet = crate::extensions::base64(include_bytes!("../../ui/robot.webp"));
-    include_str!("../../ui/agent-robot.js").replacen("\"__SHEET__\"", &format!("\"{sheet}\""), 1)
-});
+/// The robot (or another helper), with its pictures in it.
+fn robot_js(helper: AgentHelper) -> String {
+    let (name, sheet): (_, &[u8]) = match helper {
+        AgentHelper::Off | AgentHelper::Robot => {
+            ("robot", include_bytes!("../../ui/helpers/robot.webp"))
+        }
+        AgentHelper::Pointer => ("pointer", include_bytes!("../../ui/helpers/pointer.webp")),
+        AgentHelper::Blocky => ("blocky", include_bytes!("../../ui/helpers/blocky.webp")),
+        AgentHelper::Dog => ("dog", include_bytes!("../../ui/helpers/dog.webp")),
+        AgentHelper::Agent => ("agent", include_bytes!("../../ui/helpers/agent.webp")),
+    };
+    let sheet = crate::extensions::base64(sheet);
+    include_str!("../../ui/agent-robot.js")
+        .replace("\"__HELPER__\"", &format!("\"{name}\""))
+        .replacen("\"__SHEET__\"", &format!("\"{sheet}\""), 1)
+}
 /// The function through which the watcher reports to Circle.
 pub const WATCH_CALL: &str = "circleWatch";
 /// With no request for this long, the agent has finished what it was doing.
@@ -185,7 +196,7 @@ pub enum Turn {
 
 impl Controller {
     fn agent_at_work(&self) -> bool {
-        self.session.agent_access && self.company.asked.is_some_and(|t| t.elapsed() < FINISHED)
+        self.agents_allowed() && self.company.asked.is_some_and(|t| t.elapsed() < FINISHED)
     }
 
     /// The agent asked for something.
@@ -228,17 +239,18 @@ impl Controller {
             "here"
         };
         json!({
-            "enabled": self.session.agent_access,
-            "active": active || company.paused,
+            "enabled": self.agents_allowed(),
+            "task": self.task_json(),
+            "active": active || company.paused || self.task_runs(),
             "state": state,
-            "robot": self.session.agent_robot,
+            "helper": self.session.agent_helper,
             "tab": company.tab.and_then(|t| self.session.tab(t)).map(|t| t.display_title()),
         })
     }
 
     /// Runs the watcher in a page the agent uses.
     pub(super) fn watch_company(&mut self, tab: TabId) {
-        if !self.automated.contains(&tab) || !self.session.agent_access {
+        if !self.automated.contains(&tab) || !self.agents_allowed() {
             return;
         }
         let Some(browser) = self.live.get(&tab).and_then(|l| l.view.browser()) else {
@@ -441,7 +453,7 @@ impl Controller {
     /// Has the robot do something in a tab that shows, and says whether it
     /// does. `call` is a call of one of its functions.
     fn robot(&mut self, tab: TabId, call: String) -> bool {
-        if !self.session.agent_robot || !self.shown_tabs().contains(&tab) {
+        if self.session.agent_helper == AgentHelper::Off || !self.shown_tabs().contains(&tab) {
             return false;
         }
         let Some(browser) = self.live.get(&tab).and_then(|l| l.view.browser()) else {
@@ -452,10 +464,14 @@ impl Controller {
             self.company.robot = Some(tab);
         }
         let again = browser.clone();
-        let there = format!("window.__circleRobot ? (__circleRobot.{call}, true) : false");
+        let helper = self.session.agent_helper;
+        let there = format!(
+            "window.__circleRobot?.is({}) ? (__circleRobot.{call}, true) : false",
+            json!(helper)
+        );
         in_world(&browser, WATCH_WORLD, there, move |result| {
             if matches!(result, Some((Value::Bool(false), _))) {
-                let code = format!("{}\n__circleRobot.{call}", *ROBOT_JS);
+                let code = format!("{}\n__circleRobot.{call}", robot_js(helper));
                 in_world(&again, WATCH_WORLD, code, |_| {});
             }
         });

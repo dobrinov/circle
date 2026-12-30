@@ -1048,6 +1048,11 @@ define_class!(
             menu_action(Action::OpenPalette(PaletteMode::Find));
         }
 
+        #[unsafe(method(circleGiveTask:))]
+        fn give_task(&self, _sender: Option<&AnyObject>) {
+            menu_action(Action::GiveTask);
+        }
+
         #[unsafe(method(circleReload:))]
         fn reload(&self, _sender: Option<&AnyObject>) {
             menu_action(Action::Reload);
@@ -1455,6 +1460,13 @@ fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
                 "Toggle Sidebar",
                 Some(sel!(circleToggleSidebar:)),
                 "s",
+                cmd,
+            ),
+            item(
+                mtm,
+                "Give an Agent a Task…",
+                Some(sel!(circleGiveTask:)),
+                "j",
                 cmd,
             ),
             item(mtm, "Find in Page", Some(sel!(circleFind:)), "f", cmd),

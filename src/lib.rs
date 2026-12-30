@@ -10,6 +10,7 @@ pub mod engine;
 pub mod extensions;
 pub mod external;
 pub mod google;
+pub mod harness;
 pub mod history;
 pub mod keys;
 pub mod model;

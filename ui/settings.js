@@ -117,7 +117,11 @@
 
   $("archive").addEventListener("change", (e) => update({ archive_after_hours: Number(e.target.value) }));
   $("agent").addEventListener("click", (e) => update({ agent_access: e.target.getAttribute("aria-checked") !== "true" }));
-  $("agent-robot").addEventListener("click", (e) => update({ agent_robot: e.target.getAttribute("aria-checked") !== "true" }));
+  for (const button of $("helpers").children) {
+    const helper = button.dataset.value;
+    if (helper !== "off") button.firstElementChild.style.backgroundImage = `url(helpers/${helper}.webp)`;
+    button.addEventListener("click", () => update({ agent_helper: helper }));
+  }
   $("history").addEventListener("click", () => circle.action("show_history"));
   $("stats").addEventListener("click", () => circle.action("show_stats"));
   $("clear").addEventListener("click", () => circle.action("clear_browsing_data"));
@@ -234,6 +238,7 @@
     ["Back or forward", mac ? "⌘⇧[ or ⌘⇧]" : "Ctrl+Shift+[ or Ctrl+Shift+]"],
     ["Show or hide the sidebar", `${mod}S`],
     ["Reopen closed tab", `${mod}⇧T`],
+    ["Give an agent a task on this page", `${mod}J`],
     ["Duplicate tab", `${mod}⇧D`],
     ["Split view on or off (or drag a tab onto the page)", `${mod}⇧=`],
     ["History", mac ? "⌘Y" : "Ctrl+H"],
@@ -286,7 +291,11 @@
     archive.value = String(s.archive_after_hours);
 
     $("agent").setAttribute("aria-checked", s.agent_access);
-    $("agent-robot").setAttribute("aria-checked", s.agent_robot);
+    for (const button of $("helpers").children) {
+      const on = button.dataset.value === s.agent_helper;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-checked", on);
+    }
 
     $("passwords-enabled").setAttribute("aria-checked", s.passwords_enabled !== false);
     $("passwords-offer").setAttribute("aria-checked", s.passwords_offer !== false);

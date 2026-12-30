@@ -44,6 +44,9 @@ static DEVTOOLS_TOKEN: OnceLock<String> = OnceLock::new();
 /// Handed to agents through `agent.json` while agent control is on. A new
 /// one each time it is turned on, so a token an agent kept stops working.
 static AGENT_TOKEN: Mutex<String> = Mutex::new(String::new());
+/// The token of the agent working on a task given in Circle; empty without
+/// one. It works even while agent control is off.
+static TASK_TOKEN: Mutex<String> = Mutex::new(String::new());
 /// Bumped whenever agent control changes, which ends agents' open CDP
 /// connections.
 static AGENT_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -76,6 +79,10 @@ fn is_devtools_token(token: &str) -> bool {
 }
 
 fn is_agent_token(token: &str) -> bool {
+    let task = TASK_TOKEN.lock().unwrap();
+    if !task.is_empty() && token_eq(token, &task) {
+        return true;
+    }
     let agent = AGENT_TOKEN.lock().unwrap();
     AGENT_ENABLED.load(Ordering::SeqCst) && !agent.is_empty() && token_eq(token, &agent)
 }
@@ -117,6 +124,18 @@ pub fn start(profile_dir: &Path) {
         .expect("failed to start control server");
 }
 
+/// Lets the agent of a task in, with the token this returns, or ends that.
+pub fn set_task_access(enabled: bool) -> String {
+    let token = if enabled {
+        random_token()
+    } else {
+        String::new()
+    };
+    *TASK_TOKEN.lock().unwrap() = token.clone();
+    AGENT_GENERATION.fetch_add(1, Ordering::SeqCst);
+    token
+}
+
 /// Turns agent control on or off. While on, `agent.json` (mode 0600) holds
 /// the port and token so local agents such as `circle-mcp` can connect.
 pub fn set_agent_access(enabled: bool) {
@@ -144,7 +163,7 @@ pub fn set_agent_access(enabled: bool) {
     }
 }
 
-fn write_private(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+pub fn write_private(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -946,6 +965,15 @@ mod tests {
         let (a, b) = (random_token(), random_token());
         assert_eq!(a.len(), 48);
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn a_tasks_token_ends_with_the_task() {
+        let token = set_task_access(true);
+        assert!(is_agent_token(&token));
+        set_task_access(false);
+        assert!(!is_agent_token(&token));
+        assert!(!is_agent_token(""));
     }
 
     #[test]

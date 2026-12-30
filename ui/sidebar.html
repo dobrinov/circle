@@ -412,7 +412,7 @@
         .tab .x:hover { background: hsl(0 0% 100% / 0.14); }
         .tab .x:active { background: hsl(0 0% 100% / 0.22); }
       }
-      .tab .x svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .tab .x svg, #task .x svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
       .tab.moved .reset { display: grid; }
       .tab:not(.moved) .reset { display: none; }
 
@@ -474,12 +474,30 @@
         animation: pulse 1.4s ease-in-out infinite;
       }
       #agent .pulse.waiting, #agent .pulse.paused { animation: none; opacity: 0.45; }
-      #agent .bot { flex: none; width: 40px; height: 40px; margin: -4px -2px -4px -8px; background: url(robot.webp) 0 0 / 400px auto; }
+      #agent .bot { flex: none; width: 40px; height: 40px; margin: -4px -2px -4px -8px; background: 0 0 / 400px auto; }
       #agent .grow { flex: 1 1 110px; min-width: 0; }
       #agent small { display: block; font-weight: 400; color: var(--muted); }
       #agent .buttons { display: flex; flex: 1 0 100%; gap: 4px; margin: 0 0 0 -6px; }
       #agent .buttons button { flex: 1; }
       #agent button { padding: 3px 8px; border-radius: 6px; background: var(--hover); font-weight: 600; }
+      #agent b { display: block; }
+      #tray > #task:not(:empty) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 6px;
+        align-items: center;
+        margin: -2px 0 10px;
+        padding: 8px 8px 8px 12px;
+        border-radius: var(--radius);
+        background: var(--active);
+        color: var(--active-fg);
+        box-shadow: var(--shadow);
+      }
+      #task p { grid-column: 1 / -1; max-height: 220px; margin: 0; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; line-height: 1.4; }
+      #task p.bad { color: var(--muted); }
+      #task .buttons { grid-column: 1 / -1; display: flex; gap: 4px; margin: 2px 0 0 -4px; }
+      #task .buttons button { flex: 1; }
+      #task .x { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; background: none; }
       @keyframes pulse { 50% { opacity: 0.35; } }
 
       /* Behind Spotlight and the command bar, like the page. */
@@ -922,6 +940,7 @@
       <div id="recording"></div>
       <div id="bugrec"></div>
       <div id="agent"></div>
+      <div id="task"></div>
       <div id="dlprog"></div>
       <div id="update"></div>
     </div>

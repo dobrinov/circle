@@ -192,6 +192,13 @@ fn profile_dir() -> PathBuf {
 }
 
 fn connection() -> Result<(u16, String), String> {
+    // Started by Circle for a task the user gave there.
+    let given = |name| std::env::var(name).ok();
+    if let (Some(port), Some(token)) = (given("CIRCLE_AGENT_PORT"), given("CIRCLE_AGENT_TOKEN"))
+        && let Ok(port) = port.parse()
+    {
+        return Ok((port, token));
+    }
     let path = profile_dir().join("agent.json");
     let text = std::fs::read_to_string(&path).map_err(|_| {
         "Circle isn't running, or agent control is off. Open Circle and try again; if that \

@@ -55,6 +55,7 @@ pub fn action_for(event: &KeyEvent) -> Option<Action> {
         (PRIMARY, c) if c == key('T') || c == key('N') => Action::OpenPalette(PaletteMode::NewTab),
         (PRIMARY, c) if c == key('L') => Action::OpenPalette(PaletteMode::Edit),
         (PRIMARY, c) if c == key('K') => Action::OpenPalette(PaletteMode::Spotlight),
+        (PRIMARY, c) if c == key('J') => Action::GiveTask,
         (CMD, c) if mac && c == key('Y') => Action::ShowHistory,
         (PRIMARY, VK_OEM_COMMA) => Action::ShowSettings,
         (m, c) if m == PRIMARY | SHIFT && c == key('N') => Action::PrivateSpace,

@@ -13,10 +13,15 @@ as you go; `cargo xtask release <version>` turns them into a release.
   using, it waits until you're done, then hears what you did (not what you typed)
   and goes on from there, or leaves you the tab if you took it elsewhere.
 - Pause and Continue for agents, in the sidebar.
+- Give an agent a task from a tab: press ⌘J (Ctrl+J elsewhere), or right-click
+  the page, and say what you want done. Claude Code on your computer does it in
+  that tab while the sidebar shows its steps, then its answer, which you can
+  reply to. It only has the browser, unless you choose a folder where it may
+  change files. Works without turning on agent control.
 - A little robot shows what an AI agent is doing: it flies to what the agent
   clicks, types and reads, waves while it waits for you, and naps while paused.
-  It moves out of your way and never takes a click. You can turn it off in
-  Settings.
+  It moves out of your way and never takes a click. In Settings, pick a pointer,
+  a blocky character, a dog or a secret agent instead, or turn it off.
 
 ### Changed
 

@@ -277,9 +277,12 @@ pub struct Session {
     /// Offer to save passwords after signing in.
     #[serde(default = "yes")]
     pub passwords_offer: bool,
-    /// The robot that shows what an agent is doing.
-    #[serde(default = "yes")]
-    pub agent_robot: bool,
+    /// Who shows what an agent is doing.
+    #[serde(default)]
+    pub agent_helper: AgentHelper,
+    /// The folder an agent last got to work in.
+    #[serde(default)]
+    pub task_folder: Option<std::path::PathBuf>,
     /// Where developer tools open.
     #[serde(default)]
     pub devtools_dock: DevToolsDock,
@@ -306,6 +309,19 @@ pub enum Appearance {
     System,
     Light,
     Dark,
+}
+
+/// The figure that shows on the page what an agent is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentHelper {
+    Off,
+    #[default]
+    Robot,
+    Pointer,
+    Blocky,
+    Dog,
+    Agent,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -370,7 +386,8 @@ impl Default for Session {
             spotlight_blur: true,
             passwords_enabled: true,
             passwords_offer: true,
-            agent_robot: true,
+            agent_helper: AgentHelper::default(),
+            task_folder: None,
             seen_version: None,
             recording_clicks: true,
             recording_keys: true,

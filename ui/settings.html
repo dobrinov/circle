@@ -120,6 +120,12 @@
       .segmented button { height: 26px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--panel-muted); }
       .segmented button.on { background: var(--panel); color: var(--panel-fg); box-shadow: var(--shadow); }
 
+      .helpers { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; padding: 0 16px 14px; }
+      .helpers button { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--panel-muted); background: var(--panel-select); border: 2px solid transparent; }
+      .helpers button.on { border-color: var(--accent); color: var(--panel-fg); }
+      .helpers i { width: 64px; height: 64px; background: 0 0 / 640px auto no-repeat; }
+      .helpers [data-value="off"] i { background: none; display: grid; place-items: center; }
+      .helpers [data-value="off"] i::after { content: ""; width: 26px; height: 26px; border-radius: 50%; border: 2px solid currentColor; background: linear-gradient(45deg, transparent 46%, currentColor 46% 54%, transparent 54%); }
       select, input[type="text"] {
         height: 30px;
         padding: 0 10px;
@@ -363,8 +369,15 @@
               <div class="value"><button class="switch" id="agent" role="switch" aria-label="Allow AI agents to control Circle"></button></div>
             </div>
             <div class="row">
-              <div class="label">Show a robot while an agent works<small>It goes to what the agent clicks and types, so you can follow along</small></div>
-              <div class="value"><button class="switch" id="agent-robot" role="switch" aria-label="Show a robot while an agent works"></button></div>
+              <div class="label">Show an agent at work as<small>It goes to what the agent clicks and types, so you can follow along</small></div>
+            </div>
+            <div class="helpers" id="helpers" role="radiogroup" aria-label="Show an agent at work as">
+              <button data-value="robot" role="radio"><i></i>Robot</button>
+              <button data-value="pointer" role="radio"><i></i>Pointer</button>
+              <button data-value="blocky" role="radio"><i></i>Blocky</button>
+              <button data-value="dog" role="radio"><i></i>Dog</button>
+              <button data-value="agent" role="radio"><i></i>Secret agent</button>
+              <button data-value="off" role="radio"><i></i>Off</button>
             </div>
           </div>
         </section>

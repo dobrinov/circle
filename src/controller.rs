@@ -9,7 +9,8 @@
 use crate::{
     client::{self, Role},
     model::{
-        Appearance, DevToolsDock, Location, SIDEBAR_MAX, SIDEBAR_MIN, Section, Session, TabId, now,
+        AgentHelper, Appearance, DevToolsDock, Location, SIDEBAR_MAX, SIDEBAR_MIN, Section,
+        Session, TabId, now,
     },
     views::{self, SIDEBAR_WIDTH},
 };
@@ -73,6 +74,20 @@ pub enum PaletteMode {
     Settings,
     /// The release notes, shown once after an update (and from Help).
     WhatsNew,
+    /// ⌘J: a task for an agent, about the page on screen.
+    Task,
+}
+
+/// Where a task's agent may change files.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskFolder {
+    /// Nowhere: it only has the browser.
+    #[default]
+    None,
+    /// In the folder of the last such task.
+    Last,
+    Choose,
 }
 
 /// Things the user can trigger from the keyboard, menus or UI buttons.
@@ -113,6 +128,14 @@ pub enum Action {
     NewSpace,
     ClearToday,
     ToggleAgentAccess,
+    /// Asks for a task for an agent on this computer.
+    GiveTask,
+    /// Goes on with the last task.
+    ReplyTask,
+    CopyTask,
+    DismissTask,
+    /// Ends the task, or turns agent control off.
+    StopAgent,
     /// Keeps the agent from doing anything until it may continue.
     PauseAgent,
     ContinueAgent,
@@ -237,6 +260,11 @@ pub enum UiCmd {
         action: Action,
     },
     ClosePalette,
+    StartTask {
+        text: String,
+        #[serde(default)]
+        folder: TaskFolder,
+    },
     PaletteHeight {
         height: c_int,
     },
@@ -419,7 +447,7 @@ pub enum UiCmd {
         #[serde(default)]
         agent_access: Option<bool>,
         #[serde(default)]
-        agent_robot: Option<bool>,
+        agent_helper: Option<AgentHelper>,
         #[serde(default)]
         auto_update: Option<bool>,
         #[serde(default)]
@@ -812,6 +840,9 @@ pub enum Cmd {
         version: String,
     },
     ExtUnpackedChosen(PathBuf),
+    /// From the agent working on a task (its number).
+    Task(u64, crate::harness::Event),
+    TaskFolder(Option<PathBuf>),
     /// Circle's bridge extension told a page's Chrome tab id.
     ExtTabId(TabId, i64),
     /// An extension asks for tabs, through the bridge.
@@ -1283,6 +1314,8 @@ pub struct Controller {
     save_scheduled: bool,
     /// Until when the sidebar shows that an agent is in control.
     agent_active_until: Option<std::time::Instant>,
+    task: task_ui::Task,
+    profile_dir: PathBuf,
     /// What the person does while an agent is at work.
     company: agent_ui::AgentCompany,
     /// Loaded tabs an agent has driven; their pages are told so.
@@ -1584,6 +1617,8 @@ impl Controller {
             },
             sidebar_animation: None,
             agent_active_until: None,
+            task: Default::default(),
+            profile_dir: profile_dir.to_owned(),
             company: Default::default(),
             automated: Default::default(),
         }
@@ -1926,6 +1961,8 @@ impl Controller {
             Cmd::ExtUninstalled { id, result } => self.extension_uninstalled(id, result),
             Cmd::ExtFetched { id, result } => self.extension_fetched(id, result),
             Cmd::ExtUpdated { id, path, version } => self.extension_updated(id, path, version),
+            Cmd::Task(run, event) => self.task_event(run, event),
+            Cmd::TaskFolder(folder) => self.task_folder_chosen(folder),
             Cmd::ExtUnpackedChosen(path) => self.load_unpacked_extension(path),
             Cmd::ExtTabId(tab, chrome_id) => self.extension_tab_id(tab, chrome_id),
             Cmd::ExtCall(call) => self.extension_call(call),
@@ -2153,6 +2190,7 @@ impl Controller {
                 }
             }
             UiCmd::Action { action } => self.handle_action(action),
+            UiCmd::StartTask { text, folder } => self.start_task(text, folder),
             UiCmd::ClosePalette => self.close_palette(),
             UiCmd::DevtoolsGrip { phase, dx, dy } => {
                 use crate::client::GripDrag;
@@ -2307,7 +2345,7 @@ impl Controller {
                 archive_after_hours,
                 devtools_dock,
                 agent_access,
-                agent_robot,
+                agent_helper,
                 auto_update,
                 spotlight_blur,
                 recording_clicks,
@@ -2359,11 +2397,10 @@ impl Controller {
                 if agent_access.is_some_and(|on| on != self.session.agent_access) {
                     self.handle_action(Action::ToggleAgentAccess);
                 }
-                if let Some(on) = agent_robot {
-                    self.session.agent_robot = on;
-                    if !on {
-                        self.robot_leaves();
-                    }
+                if let Some(helper) = agent_helper {
+                    // The new one comes with the agent's next act.
+                    self.robot_leaves();
+                    self.session.agent_helper = helper;
                 }
                 if let Some(key) = forget_grant {
                     self.session.grants.remove(&key);
@@ -2823,6 +2860,11 @@ impl Controller {
                 self.toast(text.to_owned());
                 self.changed();
             }
+            Action::GiveTask => self.ask_for_task(false),
+            Action::ReplyTask => self.ask_for_task(true),
+            Action::CopyTask => self.copy_answer(),
+            Action::DismissTask => self.dismiss_task(),
+            Action::StopAgent => self.stop_agent(),
             Action::PauseAgent => self.pause_agent(true),
             Action::ContinueAgent => self.pause_agent(false),
             Action::ShowAgentTab => self.show_agent_tab(),
@@ -4023,7 +4065,7 @@ impl Controller {
             "archive_after_hours": self.session.archive_after_hours,
             "devtools_dock": self.session.devtools_dock,
             "agent_access": self.session.agent_access,
-            "agent_robot": self.session.agent_robot,
+            "agent_helper": self.session.agent_helper,
             "grants": self.session.grants.keys().collect::<Vec<_>>(),
             "profile_dir": self.session_path.parent().map(|p| p.display().to_string()),
             "version": env!("CARGO_PKG_VERSION"),
@@ -4630,7 +4672,8 @@ impl Controller {
             PaletteMode::NewTab
             | PaletteMode::Spotlight
             | PaletteMode::Settings
-            | PaletteMode::WhatsNew => String::new(),
+            | PaletteMode::WhatsNew
+            | PaletteMode::Task => String::new(),
         };
         self.push_state();
         let area = self.content.bounds();
@@ -4640,6 +4683,7 @@ impl Controller {
             "backdrop": mode != PaletteMode::Find,
             "keep_backdrop": reopen,
             "blur": self.session.spotlight_blur,
+            "task": (mode == PaletteMode::Task).then(|| self.task_options()),
             "notes": (mode == PaletteMode::WhatsNew).then_some(&self.whats_new),
             "version": env!("CARGO_PKG_VERSION"),
             // No page to blur: the splash shows, so the backdrop imitates it.
@@ -5071,6 +5115,7 @@ impl Controller {
                 "saving": self.recording_saving,
             })),
             "agent": self.agent_json(),
+            "task": self.answer_json(),
             "palette": {
                 "mode": self.palette_mode,
                 "backdrop": self.palette_shown && self.palette_mode.is_some_and(|m| m != PaletteMode::Find),
@@ -5372,6 +5417,7 @@ mod extensions_ui;
 mod google_ui;
 mod network_ui;
 mod passwords_ui;
+mod task_ui;
 mod usage_ui;
 pub use agent_ui::{
     Turn, WATCH_CALL, agent_default_tab, agent_may_show, agent_news, agent_points_at, agent_robot,

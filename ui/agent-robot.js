@@ -3,14 +3,25 @@
 // while the agent waits for you, and sleeps while you've paused it.
 //
 // Runs in an isolated world, in a closed shadow root that ignores the pointer.
-// Its pictures are made from a 3D model: frames of 224 px, ten in a row.
-// Circle fills in `__SHEET__`.
+// Its pictures are made from 3D models: frames of 224 px, ten in a row, the
+// same moves for every figure to choose from in Settings. Circle fills in
+// `__SHEET__` and `__HELPER__`.
 (() => {
-  if (window.__circleRobot || !document.documentElement) return;
+  if (!document.documentElement) return;
+  // Another figure was chosen since.
+  window.__circleRobot?.leave();
   const CLIPS = { hover: [0, 16, 7], fly: [16, 9, 0], tap: [25, 10, 20], type: [35, 8, 16], read: [43, 12, 8], wave: [55, 12, 10], rest: [67, 8, 4] };
   const [FRAME, COLUMNS, SIZE] = [224, 10, 112];
   // Where its hand is in the picture, as a share of it.
-  const HAND = { tap: [0.22, 0.42], type: [0.24, 0.62] };
+  const HAND = {
+    robot: { tap: [0.22, 0.42], type: [0.24, 0.62] },
+    pointer: { tap: [0.21, 0.25], type: [0.29, 0.18] },
+    blocky: { tap: [0.2, 0.35], type: [0.33, 0.47] },
+    dog: { tap: [0.21, 0.28], type: [0.3, 0.43] },
+    agent: { tap: [0.23, 0.4], type: [0.37, 0.53] },
+  }["__HELPER__"];
+  // The others stand on their feet.
+  const floats = ["robot", "pointer"].includes("__HELPER__");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
   const host = document.createElement("div");
@@ -19,7 +30,7 @@
   root.innerHTML = `<style>
     .bot { position: absolute; left: 0; top: 0; width: ${SIZE}px; height: ${SIZE}px; will-change: transform; transition: opacity 0.25s; }
     canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .shadow { position: absolute; left: 34%; top: 97%; width: 32%; height: 7%; border-radius: 50%; background: radial-gradient(closest-side, rgb(20 25 50 / 0.32), transparent); }
+    .shadow { position: absolute; left: 34%; top: ${floats ? 97 : 80}%; width: 32%; height: 7%; border-radius: 50%; background: radial-gradient(closest-side, rgb(20 25 50 / 0.32), transparent); }
     .tap { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 2.5px solid rgb(60 215 235 / 0.9); animation: tap 0.5s ease-out forwards; }
     @keyframes tap { from { transform: scale(0.2); } to { transform: scale(1.3); opacity: 0; } }
   </style><div class="bot"><div class="shadow"></div><canvas width="${FRAME}" height="${FRAME}"></canvas></div>`;
@@ -112,7 +123,7 @@
       } else draw(calm.matches ? first : first + (at % count), act ? flip : false);
       if (!act && mood === "hover" && now > next && !calm.matches) wander();
     }
-    const bob = calm.matches || act?.clip === "tap" ? 0 : Math.sin(now / 420) * (mood === "rest" ? 1.5 : 4);
+    const bob = calm.matches || !floats || act?.clip === "tap" ? 0 : Math.sin(now / 420) * (mood === "rest" ? 1.5 : 4);
     bot.style.transform = `translate(${x}px, ${y + bob}px)`;
     shadow.style.transform = `translateY(${-bob}px) scale(${1 + bob / 30})`;
     run();
@@ -142,6 +153,7 @@
   );
 
   window.__circleRobot = {
+    is: (helper) => helper === "__HELPER__",
     /** `clip`, at a point of the page's view or where it is, for `ms`. */
     act(clip, px, py, ms) {
       leaving = false;
