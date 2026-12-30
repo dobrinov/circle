@@ -290,10 +290,12 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
                 .get("max_chars")
                 .and_then(Value::as_u64)
                 .unwrap_or(20_000);
+            robot(tab, "read", None, 1800, 0)?;
             evaluate(tab, &format!("({READ_JS})({max})"))
         }
         "snapshot" => {
             let tab = tab_arg(args)?;
+            robot(tab, "read", None, 1800, 0)?;
             let options = json!({
                 "max": args.get("max").and_then(Value::as_u64).unwrap_or(400),
                 "visible": args.get("visible").and_then(Value::as_bool).unwrap_or(false),
@@ -306,6 +308,8 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             let target = element_target(args)?;
             let mut session = open_session(tab)?;
             let point = element_center(&mut session, &target)?;
+            // A click as the robot's hand comes down.
+            robot(tab, "tap", Some(point), 500, 550)?;
             click_at(&mut session, point)?;
             sleep(Duration::from_millis(300));
             drop(session);
@@ -319,6 +323,7 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             let mut session = open_session(tab)?;
             if let Ok(target) = element_target(args) {
                 let point = element_center(&mut session, &target)?;
+                robot(tab, "type", Some(point), 1200, 350)?;
                 click_at(&mut session, point)?;
                 if clear {
                     run(&mut session, &format!("({CLEAR_JS})({})", json!(target)))?;
@@ -338,6 +343,7 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
         "press" => {
             let tab = shown_tab(args)?;
             let key = str_arg(args, "key")?;
+            robot(tab, "type", None, 700, 0)?;
             let mut session = open_session(tab)?;
             press_key(&mut session, &key)?;
             Ok(json!({ "pressed": key }))
@@ -389,11 +395,14 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             let tab = shown_tab(args)?;
             sleep(Duration::from_millis(150));
             let mut session = open_session(tab)?;
+            robot_shows(tab, false);
             let result = session.call(
                 "Page.captureScreenshot",
                 json!({ "format": "png" }),
                 CALL_TIMEOUT,
-            )?;
+            );
+            robot_shows(tab, true);
+            let result = result?;
             Ok(
                 json!({ "mime": "image/png", "data": result.get("data").cloned().unwrap_or_default() }),
             )
@@ -405,6 +414,29 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
         }
         _ => Err(format!("unknown command '{command}'")),
     }
+}
+
+/// Has the robot act it out for whoever is looking, and gives it `lead`
+/// milliseconds to get there first.
+fn robot(
+    tab: TabId,
+    clip: &'static str,
+    at: Option<(f64, f64)>,
+    ms: u32,
+    lead: u64,
+) -> Result<(), String> {
+    if call_on_ui(move || controller::agent_robot(tab, clip, at, ms))? {
+        sleep(Duration::from_millis(lead));
+    }
+    Ok(())
+}
+
+/// Hides the robot, or shows it again, and waits until that's done. (Nothing
+/// is sent when it isn't there.)
+fn robot_shows(tab: TabId, on: bool) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    remote::run_on_ui(move || controller::agent_robot_shows(tab, on, tx));
+    let _ = rx.recv_timeout(Duration::from_millis(500));
 }
 
 fn str_arg(args: &Value, name: &str) -> Result<String, String> {

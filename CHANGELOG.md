@@ -13,6 +13,10 @@ as you go; `cargo xtask release <version>` turns them into a release.
   using, it waits until you're done, then hears what you did (not what you typed)
   and goes on from there, or leaves you the tab if you took it elsewhere.
 - Pause and Continue for agents, in the sidebar.
+- A little robot shows what an AI agent is doing: it flies to what the agent
+  clicks, types and reads, waves while it waits for you, and naps while paused.
+  It moves out of your way and never takes a click. You can turn it off in
+  Settings.
 
 ### Changed
 

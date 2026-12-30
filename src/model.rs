@@ -277,6 +277,9 @@ pub struct Session {
     /// Offer to save passwords after signing in.
     #[serde(default = "yes")]
     pub passwords_offer: bool,
+    /// The robot that shows what an agent is doing.
+    #[serde(default = "yes")]
+    pub agent_robot: bool,
     /// Where developer tools open.
     #[serde(default)]
     pub devtools_dock: DevToolsDock,
@@ -367,6 +370,7 @@ impl Default for Session {
             spotlight_blur: true,
             passwords_enabled: true,
             passwords_offer: true,
+            agent_robot: true,
             seen_version: None,
             recording_clicks: true,
             recording_keys: true,

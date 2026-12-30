@@ -14,10 +14,18 @@
 
 use super::*;
 use crate::{agent, remote, usage};
-use std::time::{Duration, Instant};
+use std::{
+    sync::{LazyLock, mpsc::Sender},
+    time::{Duration, Instant},
+};
 
 const WATCH_JS: &str = include_str!("../../ui/agent-watch.js");
 const WATCH_WORLD: &str = "circle-agent-watch";
+/// The robot, with its pictures in it.
+static ROBOT_JS: LazyLock<String> = LazyLock::new(|| {
+    let sheet = crate::extensions::base64(include_bytes!("../../ui/robot.webp"));
+    include_str!("../../ui/agent-robot.js").replacen("\"__SHEET__\"", &format!("\"{sheet}\""), 1)
+});
 /// The function through which the watcher reports to Circle.
 pub const WATCH_CALL: &str = "circleWatch";
 /// With no request for this long, the agent has finished what it was doing.
@@ -162,6 +170,8 @@ pub(super) struct AgentCompany {
     closed: std::collections::HashSet<TabId>,
     /// Tabs working out of sight, laid out as if they showed.
     backstage: std::collections::HashSet<TabId>,
+    /// The tab the robot is in.
+    robot: Option<TabId>,
 }
 
 /// Whether the agent may act in a tab now.
@@ -191,6 +201,7 @@ impl Controller {
 
     /// Forgets everything about an agent that is gone.
     pub(super) fn agent_left(&mut self) {
+        self.robot_leaves();
         for tab in std::mem::take(&mut self.company.backstage) {
             self.leave_backstage(tab);
         }
@@ -220,6 +231,7 @@ impl Controller {
             "enabled": self.session.agent_access,
             "active": active || company.paused,
             "state": state,
+            "robot": self.session.agent_robot,
             "tab": company.tab.and_then(|t| self.session.tab(t)).map(|t| t.display_title()),
         })
     }
@@ -232,9 +244,13 @@ impl Controller {
         let Some(browser) = self.live.get(&tab).and_then(|l| l.view.browser()) else {
             return;
         };
-        let binding = json!({ "name": WATCH_CALL, "executionContextName": WATCH_WORLD });
-        remote::command(&browser, "Runtime.addBinding", binding, |_| {});
-        in_world(&browser, WATCH_WORLD, WATCH_JS.to_owned(), |_| {});
+        let page = browser.clone();
+        in_world(&browser, WATCH_WORLD, WATCH_JS.to_owned(), move |_| {
+            // Afterwards: without the Runtime domain enabled, which pages can
+            // notice, only worlds that exist already get it.
+            let binding = json!({ "name": WATCH_CALL, "executionContextName": WATCH_WORLD });
+            remote::command(&page, "Runtime.addBinding", binding, |_| {});
+        });
     }
 
     /// A report from the watcher in a browser's page.
@@ -269,7 +285,12 @@ impl Controller {
     }
 
     fn person_busy(&mut self, tab: TabId, time: Duration) {
-        self.company.tabs.entry(tab).or_default().hold(time);
+        let company = self.company.tabs.entry(tab).or_default();
+        let was_busy = company.is_busy();
+        company.hold(time);
+        if !was_busy {
+            self.robot_mood();
+        }
         self.ui_dirty = true;
         // The sidebar says when it's the agent's turn again.
         schedule(Timer::AgentIdle, time.as_millis() as i64 + 50);
@@ -394,7 +415,10 @@ impl Controller {
 
     pub(super) fn agent_idle(&mut self) {
         self.ui_dirty = true;
-        if self.agent_active_until.is_none_or(|t| t <= Instant::now()) {
+        if self.agent_active_until.is_some_and(|t| t > Instant::now()) || self.company.paused {
+            self.robot_mood();
+        } else {
+            self.robot_leaves();
             for tab in std::mem::take(&mut self.company.backstage) {
                 self.leave_backstage(tab);
             }
@@ -410,7 +434,63 @@ impl Controller {
                 company.busy = None;
             }
         }
+        self.robot_mood();
         self.ui_dirty = true;
+    }
+
+    /// Has the robot do something in a tab that shows, and says whether it
+    /// does. `call` is a call of one of its functions.
+    fn robot(&mut self, tab: TabId, call: String) -> bool {
+        if !self.session.agent_robot || !self.shown_tabs().contains(&tab) {
+            return false;
+        }
+        let Some(browser) = self.live.get(&tab).and_then(|l| l.view.browser()) else {
+            return false;
+        };
+        if self.company.robot != Some(tab) {
+            self.robot_leaves();
+            self.company.robot = Some(tab);
+        }
+        let again = browser.clone();
+        let there = format!("window.__circleRobot ? (__circleRobot.{call}, true) : false");
+        in_world(&browser, WATCH_WORLD, there, move |result| {
+            if matches!(result, Some((Value::Bool(false), _))) {
+                let code = format!("{}\n__circleRobot.{call}", *ROBOT_JS);
+                in_world(&again, WATCH_WORLD, code, |_| {});
+            }
+        });
+        true
+    }
+
+    /// How the robot feels when it isn't doing anything.
+    fn robot_mood(&mut self) {
+        let Some(tab) = self.company.robot else {
+            return;
+        };
+        let busy = self.company.tabs.get(&tab).is_some_and(Company::is_busy);
+        let mood = match (self.company.paused, busy) {
+            (true, _) => "rest",
+            (_, true) => "wave",
+            _ => "hover",
+        };
+        self.robot(tab, format!("mood('{mood}')"));
+    }
+
+    /// The page the robot was in was replaced by another.
+    pub(super) fn robot_returns(&mut self, tab: TabId) {
+        if self.company.robot == Some(tab) {
+            self.robot_mood();
+        }
+    }
+
+    pub(super) fn robot_leaves(&mut self) {
+        let Some(tab) = self.company.robot.take() else {
+            return;
+        };
+        if let Some(browser) = self.live.get(&tab).and_then(|l| l.view.browser()) {
+            let leave = "window.__circleRobot && __circleRobot.leave()".to_owned();
+            in_world(&browser, WATCH_WORLD, leave, |_| {});
+        }
     }
 
     pub(super) fn show_agent_tab(&mut self) {
@@ -450,6 +530,35 @@ pub fn agent_uses(tab: TabId, wants_front: bool) {
         }
         c.ui_dirty = true;
     });
+}
+
+/// Shows the robot doing something in a tab, at a point of the page if given,
+/// for `ms`. Says whether anyone can see it.
+pub fn agent_robot(tab: TabId, clip: &'static str, at: Option<(f64, f64)>, ms: u32) -> bool {
+    let (x, y) = at.unzip();
+    with_controller(|c| {
+        c.robot(
+            tab,
+            format!("act('{clip}', {}, {}, {ms})", json!(x), json!(y)),
+        )
+    })
+    .unwrap_or(false)
+}
+
+/// Takes the robot out of the picture, or puts it back. Tells `done` once
+/// that has happened.
+pub fn agent_robot_shows(tab: TabId, on: bool, done: Sender<()>) {
+    let browser = with_controller(|c| {
+        let there = c.company.robot == Some(tab);
+        there.then(|| c.live.get(&tab)?.view.browser()).flatten()
+    })
+    .flatten();
+    if let Some(browser) = browser {
+        let code = format!("window.__circleRobot && __circleRobot.show({on})");
+        in_world(&browser, WATCH_WORLD, code, move |_| {
+            let _ = done.send(());
+        });
+    }
 }
 
 /// Whether the agent may bring something of its own to the front.

@@ -244,6 +244,11 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         "image/png",
         include_bytes!("../resources/icons/circle-128.png"),
     ),
+    (
+        "/robot.webp",
+        "image/webp",
+        include_bytes!("../ui/robot.webp"),
+    ),
 ];
 
 fn request_body(request: &mut Request) -> Vec<u8> {

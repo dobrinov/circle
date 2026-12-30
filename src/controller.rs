@@ -419,6 +419,8 @@ pub enum UiCmd {
         #[serde(default)]
         agent_access: Option<bool>,
         #[serde(default)]
+        agent_robot: Option<bool>,
+        #[serde(default)]
         auto_update: Option<bool>,
         #[serde(default)]
         spotlight_blur: Option<bool>,
@@ -1949,6 +1951,7 @@ impl Controller {
             Cmd::PageLoaded(tab) => {
                 self.inject_password_helper(tab);
                 self.watch_company(tab);
+                self.robot_returns(tab);
                 self.hush(tab);
             }
             Cmd::UsageTick => self.usage_tick(),
@@ -2304,6 +2307,7 @@ impl Controller {
                 archive_after_hours,
                 devtools_dock,
                 agent_access,
+                agent_robot,
                 auto_update,
                 spotlight_blur,
                 recording_clicks,
@@ -2354,6 +2358,12 @@ impl Controller {
                 }
                 if agent_access.is_some_and(|on| on != self.session.agent_access) {
                     self.handle_action(Action::ToggleAgentAccess);
+                }
+                if let Some(on) = agent_robot {
+                    self.session.agent_robot = on;
+                    if !on {
+                        self.robot_leaves();
+                    }
                 }
                 if let Some(key) = forget_grant {
                     self.session.grants.remove(&key);
@@ -4013,6 +4023,7 @@ impl Controller {
             "archive_after_hours": self.session.archive_after_hours,
             "devtools_dock": self.session.devtools_dock,
             "agent_access": self.session.agent_access,
+            "agent_robot": self.session.agent_robot,
             "grants": self.session.grants.keys().collect::<Vec<_>>(),
             "profile_dir": self.session_path.parent().map(|p| p.display().to_string()),
             "version": env!("CARGO_PKG_VERSION"),
@@ -5363,8 +5374,8 @@ mod network_ui;
 mod passwords_ui;
 mod usage_ui;
 pub use agent_ui::{
-    Turn, WATCH_CALL, agent_default_tab, agent_may_show, agent_news, agent_points_at,
-    agent_tab_was_closed, agent_told_away, agent_turn, agent_uses,
+    Turn, WATCH_CALL, agent_default_tab, agent_may_show, agent_news, agent_points_at, agent_robot,
+    agent_robot_shows, agent_tab_was_closed, agent_told_away, agent_turn, agent_uses,
 };
 use passwords_ui::confirm_owner;
 

@@ -11,6 +11,7 @@
   let busy = false; // dragging or renaming: defer re-renders
   let addressEdit = null; // the address being edited in place
   let lastToast = 0;
+  let botTimer = null; // the agent's robot in the sidebar
 
   const space = () => state.spaces[state.active_space];
   const spaceTabs = (s) => [...s.folders.flatMap((f) => f.tabs), ...s.pinned, ...s.tabs];
@@ -275,8 +276,23 @@
       paused: '<button data-agent="continue_agent">Continue</button>',
     }[agent.state] || '<button data-agent="pause_agent" title="Keep the agent from doing anything for now">Pause</button>';
     circle.html($("agent"), agent.enabled && agent.active
-      ? `<span class="pulse ${circle.esc(agent.state)}"></span><span class="grow"><b>${says[0]}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="toggle_agent_access" title="Turn off agent control">Stop</button></span>`
+      ? `${agent.robot && agent.state === "elsewhere" ? '<span class="bot"></span>' : `<span class="pulse ${circle.esc(agent.state)}"></span>`}<span class="grow"><b>${says[0]}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="toggle_agent_access" title="Turn off agent control">Stop</button></span>`
       : "");
+
+    // The agent's robot types here while its page isn't showing.
+    if (!$("agent").querySelector(".bot")) {
+      clearInterval(botTimer);
+      botTimer = null;
+    } else if (!botTimer) {
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const draw = () => {
+        const frame = 35 + (still ? 0 : Math.floor(Date.now() / 90) % 8);
+        const bot = $("agent").querySelector(".bot");
+        if (bot) bot.style.backgroundPosition = `${-(frame % 10) * 40}px ${-Math.floor(frame / 10) * 40}px`;
+      };
+      botTimer = setInterval(draw, 90);
+      draw();
+    }
 
     // A recording in progress, with its running time.
     // A bug report being recorded.
