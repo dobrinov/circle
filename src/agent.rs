@@ -38,6 +38,7 @@ const ACTS: &[&str] = &[
 ];
 
 static LAST_ACTIVITY: AtomicU64 = AtomicU64::new(0);
+/// On hold, for what comes in over the raw connection.
 static PAUSED: AtomicBool = AtomicBool::new(false);
 /// When agents clicked or typed (tab, from, until; Unix milliseconds), to
 /// tell their input from the person's.
@@ -154,15 +155,19 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
         "help" | "tabs" | "open" => None,
         _ => Some(tab_id(args)?),
     };
-    if let Some(tab) = tab {
+    if tab.is_some() || command == "open" {
         wait_for_turn(tab)?;
-        if ACTS.contains(&command)
-            && let Some(news) = call_on_ui(move || controller::agent_news(tab))?
-        {
-            return Err(stepped_in(tab, &news));
-        }
-    } else if command == "open" && is_paused() {
-        return Err(PAUSED_TEXT.into());
+    }
+    if (ACTS.contains(&command) || command == "open")
+        && let Some(held) = call_on_ui(controller::agent_was_held)?
+    {
+        return Err(format!("Not done: you were on hold. {held}"));
+    }
+    if let Some(tab) = tab
+        && ACTS.contains(&command)
+        && let Some(news) = call_on_ui(move || controller::agent_news(tab))?
+    {
+        return Err(stepped_in(tab, &news));
     }
     let result = run_command(command, args);
     if let (Some(tab), Err(_)) = (tab, &result) {
@@ -173,9 +178,10 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
         // `eval` returns what the page says, as it is.
         && command != "eval"
     {
-        let news = match tab {
-            Some(tab) => call_on_ui(move || controller::agent_news(tab))?,
-            None => None,
+        let news = match (tab, call_on_ui(controller::agent_was_held)?) {
+            (_, Some(held)) => Some(held),
+            (Some(tab), None) => call_on_ui(move || controller::agent_news(tab))?,
+            (None, None) => None,
         };
         let news = match news {
             Some(news) => Some(news),
@@ -191,10 +197,12 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
 /// The page hears nothing more once it is on its way out.
 const LOAD_LEAD: u64 = 120;
 
-const PAUSED_TEXT: &str = "The user paused you in Circle, so nothing was done. Tell them where you got to; they press Continue in Circle's sidebar when you may go on. Don't keep trying.";
+/// `circle-mcp` knows this by its first words, and asks again by itself for
+/// agents that can wait that long.
+const HELD_TEXT: &str = "On hold: the user is doing something themselves before you go on, so nothing was done. Make the same call again to keep waiting. If you can't wait any longer, tell them where you got to; they press Continue in Circle's sidebar when they're done, and your next call after that says what they did. Don't work around it.";
 
-/// Waits while the person is busy in the tab.
-fn wait_for_turn(tab: TabId) -> Result<(), String> {
+/// Waits while the person is busy in the tab, or has the agent on hold.
+fn wait_for_turn(tab: Option<TabId>) -> Result<(), String> {
     let start = Instant::now();
     loop {
         let turn = call_on_ui(move || controller::agent_turn(tab))?;
@@ -203,9 +211,10 @@ fn wait_for_turn(tab: TabId) -> Result<(), String> {
         }
         if start.elapsed() > PERSON_TIMEOUT {
             return Err(match turn {
-                Turn::Paused => PAUSED_TEXT.into(),
+                Turn::Paused => HELD_TEXT.into(),
                 _ => format!(
-                    "The user is still busy in tab {tab}, so nothing was done. Do something that doesn't need this tab, or try again in a while."
+                    "The user is still busy in tab {}, so nothing was done. Do something that doesn't need this tab, or try again in a while.",
+                    tab.unwrap_or_default()
                 ),
             });
         }

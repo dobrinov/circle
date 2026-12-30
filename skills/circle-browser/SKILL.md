@@ -57,8 +57,15 @@ The user may use Circle while you work. Circle notices, and tells you in a
 - **`took_over`**: they opened another address in your tab. Go on in a new one.
 - **`elsewhere`**: they're busy in another tab. Go on in yours, and pass `tab`
   every time. Don't call `circle_activate`.
+- **`held`**: they had you on hold to do something themselves, and now let you go
+  on. `tabs` lists what they did in yours, and which pages changed, opened or closed.
+  Look at those pages before you act, keep what they did, and change your plan
+  if it calls for that.
 
-If they closed your tab or paused you, don't work around it. When you need them
+While you're on hold, calls answer "On hold". Make the same call again to keep waiting;
+if you can't, say where you got to and stop there.
+
+If they closed your tab, don't work around it. When you need them
 (a password, a code, a captcha), say so and stop there: once they've done it,
 your next call tells you.
 

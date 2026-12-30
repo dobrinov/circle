@@ -12,10 +12,17 @@ use std::{
     io::{BufRead, Read, Write},
     net::TcpStream,
     path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// How Circle's answer begins while the user has the agent on hold.
+const ON_HOLD: &str = "On hold:";
+/// Whether the agent's program lets a call take as long as it takes. Others
+/// give up after a minute or so, and have to ask again themselves.
+static PATIENT: AtomicBool = AtomicBool::new(false);
 
 const INSTRUCTIONS: &str = "Controls the user's Circle web browser: their real tabs, \
 logins and sessions. Typical loop: circle_tabs or circle_open, then circle_snapshot to \
@@ -24,7 +31,9 @@ circle_screenshot to check the result. Take a new snapshot after the page change
 The user may use the browser while you work. In your tab, Circle waits until they are done, \
 then tells you what they did, in a `user` field or instead of doing what you asked: decide \
 from your task whether that was help (keep it and go on from there) or something unrelated \
-(leave them the tab and work in a new one), and ask if you can't tell. Tabs work without \
+(leave them the tab and work in a new one), and ask if you can't tell. \
+They can also put you on hold to do something themselves; calls then wait, and afterwards you hear \
+what they did in your tabs: look at those pages before you go on. Tabs work without \
 showing, so work in one of your own while the user is in another, and don't bring it to the front unless they ask to see it. \
 Ask the user before submitting forms that buy, send, post or delete anything.";
 
@@ -258,7 +267,14 @@ fn call_tool(name: &str, args: &Value) -> Value {
     let Some(command) = name.strip_prefix("circle_") else {
         return tool_error(format!("unknown tool {name}"));
     };
-    match call_circle(command, args) {
+    let mut result = call_circle(command, args);
+    // On hold: wait it out here, where it costs the agent nothing. When it
+    // may go on, it hears what the user did instead of the call going ahead.
+    while PATIENT.load(Ordering::Relaxed) && result.as_ref().is_err_and(|e| e.starts_with(ON_HOLD))
+    {
+        result = call_circle(command, args);
+    }
+    match result {
         Ok(result) if command == "screenshot" => {
             let mut content =
                 vec![json!({ "type": "image", "data": result["data"], "mimeType": "image/png" })];
@@ -284,12 +300,16 @@ fn handle(request: &Value) -> Option<Value> {
     let id = request.get("id")?.clone(); // notifications get no reply
     let method = request["method"].as_str().unwrap_or_default();
     let result = match method {
-        "initialize" => json!({
+        "initialize" => {
+            let client = request["params"]["clientInfo"]["name"].as_str();
+            PATIENT.store(client == Some("claude-code"), Ordering::Relaxed);
+            json!({
             "protocolVersion": request["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "circle", "title": "Circle browser", "version": env!("CARGO_PKG_VERSION") },
             "instructions": INSTRUCTIONS,
-        }),
+            })
+        }
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
         "tools/call" => {
