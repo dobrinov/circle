@@ -2853,7 +2853,7 @@ impl Controller {
                 self.push_settings();
             }
             Action::ShowUpdates => {
-                self.show_settings_section("updates");
+                self.show_settings_section("help");
                 self.handle_action(Action::CheckForUpdates);
             }
             Action::ShowExtensions => {

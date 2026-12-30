@@ -35,7 +35,7 @@
     since = performance.now();
     const host = circle.host(ask.origin) || "This page";
     card.innerHTML = `<h1 id="question">Let ${circle.esc(host)} ${circle.esc(wants(ask))}?</h1>
-      <p>${ask.remember ? "You can change your answer in Settings, under Site permissions." : "It has to ask again next time."}</p>
+      <p>${ask.remember ? "You can change your answer in Settings, under Privacy." : "It has to ask again next time."}</p>
       <div class="actions"><button data-answer="block">Block</button>${
         ask.remember ? '<button data-answer="once">This time</button>' : ""
       }<button class="primary" data-answer="allow">Allow</button></div>`;

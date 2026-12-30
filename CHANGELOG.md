@@ -18,8 +18,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - Undo for clearing today's tabs and for deleting a space or a folder, in the sidebar
   for a few seconds and in the command bar after that. Pages load again when you open them.
 - Allow a site to use something only this time: until you close its tab or leave the site.
-- Sites you blocked are listed in Settings › Site permissions. Forget one there, reload
-  its page, and it can ask again.
+- Sites you blocked are listed in Settings › Privacy › What sites may use. Forget one
+  there, reload its page, and it can ask again.
 - A dot marks tabs whose page has a question for you.
 
 ### Changed
@@ -29,10 +29,12 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - Permission questions appear on the page that asks, not in the sidebar. They no
   longer open a hidden sidebar.
 - "What's new" starts with the highlights.
+- Settings has five parts instead of eleven: Everyday, Privacy, AI agents, Tools and
+  Help. Passwords, site permissions and shortcuts are one step inside them.
 
 ### Fixed
 
-- Forgetting a site in Settings › Site permissions only cleared Circle's list: the site
+- Forgetting a site's permissions in Settings only cleared Circle's list: the site
   kept its access to notifications, your location and the clipboard. Now it has to ask again.
 - History, code reviews and bug reports use your space's color.
 - Links in "What's new" showed as raw text.

@@ -74,7 +74,7 @@ Written in Rust on top of Chromium via the
 - **Automatic updates**: Circle checks GitHub Releases every few hours,
   downloads the new version in the background, verifies it against the
   release's `SHA256SUMS.txt` and installs it when you quit (or press
-  *Restart* in the sidebar). Settings › Updates turns it off. A `.deb`
+  *Restart* in the sidebar). Settings › Help turns it off. A `.deb`
   install in `/opt` is told about new versions instead
 - **Light and dark themes**, or follow the system; websites get the same
   `prefers-color-scheme`

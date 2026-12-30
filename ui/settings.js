@@ -18,25 +18,39 @@
 
   function showSection(id) {
     for (const section of sections) section.classList.toggle("on", section.id === id);
-    for (const link of links) link.classList.toggle("on", link.hash === `#${id}`);
+    for (const link of links) link.classList.toggle("on", link.hash === `#${$(id).dataset.in ? `${$(id).dataset.in}-section` : id}`);
+    $("back").hidden = !$(id).dataset.in;
     $("title").textContent = $(id).dataset.title;
     $("content").scrollTop = 0;
   }
   for (const link of links) {
     link.addEventListener("click", (event) => {
       event.preventDefault();
-      // Extensions have a page of their own.
-      if (link.id === "open-extensions") return circle.action("show_extensions");
       findInput.value = "";
       filter();
       showSection(link.hash.slice(1));
     });
   }
 
+  // Passwords, sites and shortcuts are a step inside a part.
+  const go = (part) => {
+    findInput.value = "";
+    filter();
+    showSection(`${part}-section`);
+  };
+  $("content").addEventListener("click", (event) => {
+    const to = event.target.closest("[data-go]")?.dataset.go;
+    if (to) go(to);
+  });
+  $("back").addEventListener("click", () => go(sections.find((s) => s.classList.contains("on")).dataset.in));
+  $("open-extensions").addEventListener("click", () => circle.action("show_extensions"));
+
   // Searching shows every matching row, grouped by section.
   function filter() {
     const query = findInput.value.trim().toLowerCase();
     document.body.classList.toggle("searching", !!query);
+    const shown = sections.find((s) => s.classList.contains("on"));
+    $("back").hidden = !!query || !shown?.dataset.in;
     let any = false;
     for (const section of sections) {
       let hits = 0;
@@ -50,8 +64,12 @@
       const match = !!query && (hits > 0 || sectionHit);
       section.classList.toggle("match", match);
       any ||= match;
-      const link = links.find((l) => l.hash === `#${section.id}`);
-      link?.classList.toggle("dim", !!query && !match);
+    }
+    // A part stays bright when it, or a step inside it, has matches.
+    for (const link of links) {
+      const part = link.hash.slice(1, -"-section".length);
+      const hit = sections.some((s) => (s.id === `${part}-section` || s.dataset.in === part) && s.classList.contains("match"));
+      link.classList.toggle("dim", !!query && !hit);
     }
     document.body.classList.toggle("nothing", !!query && !any);
     $("title").textContent = query ? "Search results" : (sections.find((s) => s.classList.contains("on"))?.dataset.title ?? "Settings");
@@ -141,6 +159,7 @@
   const drawLogins = () => {
     const query = $("pw-search").value.trim().toLowerCase();
     const list = logins.filter((l) => !query || `${l.origin} ${l.username}`.toLowerCase().includes(query));
+    $("pw-count").textContent = logins.length ? `${logins.length} saved on this computer` : "None saved yet";
     $("pw-search").hidden = logins.length < 4;
     $("logins").innerHTML = list.length
       ? list
@@ -227,7 +246,7 @@
   });
 
   const shortcuts = [
-    ["Spotlight: tabs, sites and search", `${mod}K`],
+    ["Command bar: tabs, sites and search", `${mod}K`],
     ["New tab", `${mod}T`],
     ["Edit address", `${mod}L`],
     ["Previous or next tab", mac ? "⌘[ or ⌘]" : "Ctrl+[ or Ctrl+]"],
@@ -329,6 +348,9 @@
           })
           .join("")
       : `<div class="empty">Sites you allow or block from using your camera, location and more will appear here.</div>`;
+
+    const sites = new Set(answers.map(([key]) => key.split(":").slice(1).join(":"))).size;
+    $("grant-count").textContent = sites ? `You answered ${sites === 1 ? "one site" : `${sites} sites`}` : "No site has asked yet";
 
     if (s.section && $(`${s.section}-section`)) showSection(`${s.section}-section`);
 
