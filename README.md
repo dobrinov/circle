@@ -145,7 +145,8 @@ Tools: `circle_tabs`, `circle_open`, `circle_navigate`, `circle_activate`,
 `circle_close`, `circle_back`/`forward`/`reload`, `circle_read`,
 `circle_snapshot` (interactive elements with refs), `circle_click`,
 `circle_type`, `circle_press`, `circle_scroll`, `circle_wait_for`,
-`circle_screenshot` and `circle_eval`.
+`circle_screenshot`, `circle_eval`, and `circle_review`, which shows you the
+agent's code changes to comment on and hands your comments back to it.
 
 Agents act in your real browser with your logins, so only allow agents you
 trust. Access ends when you turn it off or quit Circle; the token is

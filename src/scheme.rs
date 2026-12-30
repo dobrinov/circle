@@ -240,6 +240,16 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../ui/network.js"),
     ),
     (
+        "/review.html",
+        "text/html",
+        include_bytes!("../ui/review.html"),
+    ),
+    (
+        "/review.js",
+        "text/javascript",
+        include_bytes!("../ui/review.js"),
+    ),
+    (
         "/icon.png",
         "image/png",
         include_bytes!("../resources/icons/circle-128.png"),
@@ -276,6 +286,7 @@ fn is_tab_page(url: &str) -> bool {
         "settings.html",
         "extensions.html",
         "bugreport.html",
+        "review.html",
     ]
     .iter()
     .any(|page| {
@@ -374,6 +385,46 @@ wrap_scheme_handler_factory! {
                 }
                 let body = serde_json::to_vec(&crate::usage::json(crate::model::now()));
                 return response(200, "application/json", body.unwrap_or_default());
+            }
+
+            // The changes an agent has for the person, and what they say.
+            if path == "/api/review" {
+                if !is_internal_page {
+                    return response(403, "text/plain", b"forbidden".to_vec());
+                }
+                let query: std::collections::HashMap<String, String> = url::Url::parse(&url)
+                    .map(|u| u.query_pairs().into_owned().collect())
+                    .unwrap_or_default();
+                let id = query.get("id").map(String::as_str).unwrap_or("");
+                let has = query.get("round").and_then(|r| r.parse().ok()).unwrap_or(0);
+                let body = request_body(request);
+                let ask = match body.as_slice() {
+                    [] => None,
+                    body => match serde_json::from_slice(body) {
+                        Ok(ask) => Some(ask),
+                        Err(err) => return response(400, "text/plain", err.to_string().into_bytes()),
+                    },
+                };
+                return match crate::review::page(id, ask, has) {
+                    Ok(state) => response(200, "application/json", state.to_string().into_bytes()),
+                    Err(err) => response(400, "text/plain", err.into_bytes()),
+                };
+            }
+
+            if path == "/api/review-filters" {
+                if !is_internal_page {
+                    return response(403, "text/plain", b"forbidden".to_vec());
+                }
+                let profile = crate::profile_dir();
+                let body = request_body(request);
+                if body.is_empty() {
+                    let filters = crate::review::filters(&profile).unwrap_or_else(|| b"null".to_vec());
+                    return response(200, "application/json", filters);
+                }
+                return match crate::review::set_filters(&profile, &body) {
+                    Ok(()) => response(200, "application/json", b"{}".to_vec()),
+                    Err(err) => response(400, "text/plain", err.into_bytes()),
+                };
             }
 
             if path == "/api/recording" {

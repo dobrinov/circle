@@ -140,6 +140,8 @@ pub enum Action {
     ContinueAgent,
     /// Goes to the tab the agent is working in.
     ShowAgentTab,
+    /// The changes an agent waits to hear about.
+    ShowReview,
     DockDevTools(DevToolsDock),
     ShowHistory,
     /// Website statistics and off-limits hours.
@@ -2907,6 +2909,11 @@ impl Controller {
             Action::PauseAgent => self.pause_agent(true),
             Action::ContinueAgent => self.pause_agent(false),
             Action::ShowAgentTab => self.show_agent_tab(),
+            Action::ShowReview => {
+                if let Some((id, _)) = crate::review::pending() {
+                    self.show_review(&id, true);
+                }
+            }
             Action::ClearToday => {
                 let space = self.session.active_space;
                 let ids: Vec<TabId> = self.session.spaces[space]
@@ -4113,6 +4120,32 @@ impl Controller {
                 self.open_tab(url, true, None);
             }
         }
+    }
+
+    fn review_tab(&self, id: &str) -> Option<TabId> {
+        let url = review_url(id);
+        self.session.all_tabs().find(|t| t.url == url).map(|t| t.id)
+    }
+
+    /// Shows a review's tab, with what's new in it.
+    fn show_review(&mut self, id: &str, front: bool) {
+        match self.review_tab(id) {
+            Some(tab) => {
+                if let Some(live) = self.live.get(&tab) {
+                    run_js(
+                        &live.view,
+                        "window.circle&&circle.refresh&&circle.refresh()",
+                    );
+                }
+                if front {
+                    self.activate(tab);
+                }
+            }
+            None => {
+                self.open_tab(&review_url(id), front, None);
+            }
+        }
+        self.ui_dirty = true;
     }
 
     fn settings_json(&self) -> Value {
@@ -5396,6 +5429,32 @@ pub fn agent_open(input: &str, background: bool) -> Result<TabId, String> {
         Ok(tab)
     })
     .unwrap_or_else(|| Err("the browser is busy".to_owned()))
+}
+
+fn review_url(id: &str) -> String {
+    format!("circle://ui/review.html?id={id}")
+}
+
+/// Whether agents may open tabs: not in fap mode.
+pub fn agent_may_open() -> bool {
+    with_controller(|c| !c.session.space().private).unwrap_or(false)
+}
+
+/// An agent has changes for the person to review.
+pub fn agent_brings_review(id: &str) {
+    with_controller(|c| {
+        // It's asking for them; only what they're doing in Circle goes first.
+        let front = c.follows_agent() || !c.person_is_at_it();
+        c.show_review(id, front);
+        if !front {
+            c.toast("An agent has changes for you to review".into());
+        }
+    });
+}
+
+/// Whether a review is still in a tab.
+pub fn review_is_open(id: &str) -> bool {
+    with_controller(|c| c.review_tab(id).is_some()).unwrap_or(true)
 }
 
 /// Whether agents may use a tab: never one in the private space, nor one

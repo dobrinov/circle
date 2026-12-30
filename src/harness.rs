@@ -124,7 +124,12 @@ fn run(
     // In a file only the person can read: other users can see a command line.
     let servers = json!({ "mcpServers": { "circle": {
         "command": mcp,
-        "env": { "CIRCLE_AGENT_PORT": job.port.to_string(), "CIRCLE_AGENT_TOKEN": job.token },
+        "env": {
+            "CIRCLE_AGENT_PORT": job.port.to_string(),
+            "CIRCLE_AGENT_TOKEN": job.token,
+            // Where it may take changes from for a review; empty for nowhere.
+            "CIRCLE_TASK_FOLDER": job.folder.clone().unwrap_or_default(),
+        },
     } } });
     let mut command = command(&program, job, config);
     let mut stdin;

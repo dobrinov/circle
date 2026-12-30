@@ -7,6 +7,8 @@
 //! Register it with Claude Code:
 //!   claude mcp add circle -- /Applications/Circle.app/Contents/MacOS/circle-mcp
 
+mod changes;
+
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, Read, Write},
@@ -27,7 +29,7 @@ static PATIENT: AtomicBool = AtomicBool::new(false);
 const INSTRUCTIONS: &str = "Controls the user's Circle web browser: their real tabs, \
 logins and sessions. Typical loop: circle_tabs or circle_open, then circle_snapshot to \
 get element refs, then circle_click / circle_type with those refs, then circle_read or \
-circle_screenshot to check the result. Take a new snapshot after the page changes. \
+circle_screenshot to check the result. To have the user review code you changed, call circle_review. Take a new snapshot after the page changes. \
 The user may use the browser while you work. In your tab, Circle waits until they are done, \
 then tells you what they did, in a `user` field or instead of doing what you asked: decide \
 from your task whether that was help (keep it and go on from there) or something unrelated \
@@ -183,6 +185,37 @@ fn tools() -> Value {
             &["expression"],
             false
         ),
+        tool(
+            "review",
+            "Show the user code changes in Circle, where they comment on lines, and wait for what they say. Use it when they ask to see, review or approve your changes. Takes everything changed in the git repository since the last commit, new files included. Returns their verdict (approved or changes_requested) and comments. After changes_requested, take care of the comments and call it again with `review` and `replies`: the user sees the new version in the same tab.",
+            json!({
+                "title": { "type": "string", "description": "What the changes are about, in a few words." },
+                "note": { "type": "string", "description": "What the user should know before reading: what you did and why, what you're unsure of. Plain text, short." },
+                "folder": { "type": "string", "description": "A folder in the repository. Defaults to the one you work in." },
+                "base": { "type": "string", "description": "A branch or commit to compare with, to include commits, e.g. \"main\"." },
+                "paths": { "type": "array", "items": { "type": "string" }, "description": "Only these files or folders, relative to the top of the repository." },
+                "patch": { "type": "string", "description": "The changes as a unified diff, if they aren't in a git repository." },
+                "review": { "type": "string", "description": "The review this goes on with, from the earlier result." },
+                "replies": {
+                    "type": "array",
+                    "description": "With `review`: what you did about each comment, or your answer. One or two sentences.",
+                    "items": {
+                        "type": "object",
+                        "properties": { "comment": { "type": "integer" }, "text": { "type": "string" } },
+                        "required": ["comment", "text"],
+                    },
+                },
+            }),
+            &[],
+            false
+        ),
+        tool(
+            "review_feedback",
+            "Wait on for what the user says in a review, after circle_review said they are still at it.",
+            json!({ "review": { "type": "string" } }),
+            &["review"],
+            true
+        ),
     ])
 }
 
@@ -267,6 +300,12 @@ fn call_tool(name: &str, args: &Value) -> Value {
     let Some(command) = name.strip_prefix("circle_") else {
         return tool_error(format!("unknown tool {name}"));
     };
+    if command == "review" || command == "review_feedback" {
+        return match review(command, args) {
+            Ok(result) => tool_result(result),
+            Err(error) => tool_error(error),
+        };
+    }
     let mut result = call_circle(command, args);
     // On hold: wait it out here, where it costs the agent nothing. When it
     // may go on, it hears what the user did instead of the call going ahead.
@@ -284,11 +323,37 @@ fn call_tool(name: &str, args: &Value) -> Value {
             }
             json!({ "content": content })
         }
-        Ok(result) => json!({
-            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }],
-            "structuredContent": if result.is_object() { result } else { json!({ "result": result }) },
-        }),
+        Ok(result) => tool_result(result),
         Err(error) => tool_error(error),
+    }
+}
+
+fn tool_result(result: Value) -> Value {
+    json!({
+        "content": [{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }],
+        "structuredContent": if result.is_object() { result } else { json!({ "result": result }) },
+    })
+}
+
+/// Shows changes in Circle and waits for what the user says about them.
+fn review(command: &str, args: &Value) -> Result<Value, String> {
+    let review = if command == "review" {
+        let mut args = args.clone();
+        if args["patch"].as_str().is_none_or(str::is_empty) {
+            let (folder, patch) = changes::patch(&args)?;
+            args["folder"] = json!(folder);
+            args["patch"] = json!(patch);
+        }
+        call_circle("review", &args)?["review"].clone()
+    } else {
+        args["review"].clone()
+    };
+    loop {
+        // Each takes about half a minute.
+        let answer = call_circle("review_answer", &json!({ "review": review }))?;
+        if answer["state"] != "waiting" || !PATIENT.load(Ordering::Relaxed) {
+            return Ok(answer);
+        }
     }
 }
 

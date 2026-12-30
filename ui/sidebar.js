@@ -279,20 +279,22 @@
       here: ["Agent in control", ""],
       waiting: ["Agent waits for you", "Go ahead, it goes on when you're done"],
       elsewhere: ["Agent at work", agent.tab ? `In “${agent.tab}”` : ""],
+      review: ["Waiting for your review", agent.review || ""],
       paused: ["Agent on hold", "Continue when you're done"],
     }[agent.state] || ["Agent in control", ""];
     const hold = '<button data-agent="pause_agent" title="Do something yourself first: the agent waits until you press Continue">Hold</button>';
     const agentButtons = {
       waiting: `<button data-agent="continue_agent" title="You're done: let the agent go on">Continue</button>${hold}`,
       elsewhere: '<button data-agent="show_agent_tab" title="Go to the agent\'s tab">Show</button>' + hold,
+      review: '<button data-agent="show_review" title="Go to the changes">Show</button>',
       paused: '<button data-agent="continue_agent" title="Let the agent go on, and hear what you did in its tabs">Continue</button>',
     }[agent.state] || hold;
     if (agent.task && (agent.state === "here" || agent.state === "elsewhere")) {
       [says[0], says[1]] = [agent.task.title, agent.task.step];
     }
-    const figure = agent.pointer && ["elsewhere", "waiting", "paused"].includes(agent.state);
+    const figure = agent.pointer && ["elsewhere", "waiting", "paused", "review"].includes(agent.state);
     circle.html($("agent"), agent.enabled && agent.active
-      ? `${figure ? `<span class="bot">${agentFigure.svg({ waiting: "wait", paused: "rest" }[agent.state] || "think")}</span>` : `<span class="pulse ${circle.esc(agent.state)}"></span>`}<span class="grow"><b class="ellipsis" title="${circle.esc(says[0])}">${circle.esc(says[0])}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="stop_agent" title="${agent.task ? "End this task" : "Turn off agent control"}">Stop</button></span>`
+      ? `${figure ? `<span class="bot">${agentFigure.svg({ waiting: "wait", paused: "rest", review: "read" }[agent.state] || "think")}</span>` : `<span class="pulse ${circle.esc(agent.state)}"></span>`}<span class="grow"><b class="ellipsis" title="${circle.esc(says[0])}">${circle.esc(says[0])}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="stop_agent" title="${agent.task ? "End this task" : "Turn off agent control"}">Stop</button></span>`
       : "");
 
     // What came of the last task.

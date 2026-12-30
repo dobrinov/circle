@@ -1,0 +1,153 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Review</title>
+    <link rel="stylesheet" href="common.css" />
+    <style>
+      :root { --add: hsl(140 55% 94%); --add-word: hsl(140 55% 80%); --del: hsl(0 75% 96%); --del-word: hsl(0 80% 87%); --plus: hsl(145 60% 30%); --minus: hsl(0 60% 48%);
+        --key: hsl(265 55% 48%); --str: hsl(150 60% 28%); --num: hsl(25 80% 40%); --rem: hsl(230 8% 50%); --card: hsl(0 0% 100%); }
+      @media (prefers-color-scheme: dark) {
+        :root { --add: hsl(145 35% 15%); --add-word: hsl(145 40% 27%); --del: hsl(0 30% 18%); --del-word: hsl(0 40% 33%); --plus: hsl(145 45% 60%); --minus: hsl(0 70% 70%);
+          --key: hsl(265 80% 80%); --str: hsl(140 40% 68%); --num: hsl(30 75% 68%); --rem: hsl(230 8% 58%); --card: hsl(var(--hue) 12% 17%); }
+      }
+      html { scroll-padding-top: 66px; }
+      html, body { background: var(--panel); color: var(--panel-fg); height: auto; min-height: 100%; overflow: visible; }
+      [hidden] { display: none !important; }
+      code, .code, table { font-family: ui-monospace, "SF Mac Mono", Menlo, Consolas, monospace; font-size: 12px; }
+
+      header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+      .what { flex: 1; min-width: 0; }
+      h1 { margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .what small { display: block; color: var(--panel-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .plus { color: var(--plus); } .minus { color: var(--minus); }
+      .button { height: 30px; padding: 0 12px; border-radius: 8px; background: var(--panel-select); font-weight: 600; flex: none; white-space: nowrap; }
+      .button:hover { background: color-mix(in srgb, var(--panel-fg) 12%, transparent); }
+      .button.primary { background: var(--panel-fg); color: var(--panel); }
+      .button.primary:hover { opacity: 0.88; }
+      .button:disabled { opacity: 0.4; pointer-events: none; }
+      .seg { display: flex; flex: none; padding: 2px; border-radius: 8px; background: var(--panel-select); }
+      .seg button { height: 26px; padding: 0 10px; border-radius: 6px; color: var(--panel-muted); font-weight: 600; }
+      .seg button[aria-pressed="true"] { background: var(--card); color: var(--panel-fg); box-shadow: 0 1px 2px hsl(0 0% 0% / 0.12); }
+
+      /* The page gets the focus as it opens; only Tab should show where it is. */
+      html:not(.keys) button:focus-visible { outline: none; }
+
+      #finish { position: fixed; z-index: 4; top: 50px; right: 20px; width: 360px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 12px 40px hsl(0 0% 0% / 0.22); }
+      #finish p { margin: 0 0 10px; color: var(--panel-muted); }
+      .row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+      .grow { flex: 1; }
+      textarea { display: block; width: 100%; min-height: 64px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; outline: none; background: var(--panel); color: inherit; font: inherit; line-height: 1.45; resize: none; field-sizing: content; max-height: 320px; user-select: text; }
+      textarea:focus { border-color: var(--accent); }
+
+      #page { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 20px; padding: 0 20px 80px; }
+      nav { position: sticky; top: 56px; align-self: start; max-height: calc(100vh - 56px); overflow: auto; padding: 14px 0; }
+      nav input { width: 100%; height: 30px; margin-bottom: 8px; padding: 0 10px; border: 0; border-radius: 8px; outline: none; background: var(--panel-select); color: inherit; font: inherit; user-select: text; }
+      nav button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border-radius: 7px; text-align: left; }
+      nav button:hover, nav button.here { background: var(--panel-select); }
+      nav .name { flex: 1; min-width: 0; }
+      nav .name b, nav .name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+      nav small { font-size: 11px; color: var(--panel-muted); }
+      nav .seen b { color: var(--panel-muted); }
+      .count { flex: none; min-width: 17px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--panel); font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; }
+
+      #filters { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+      nav h2 { display: flex; align-items: center; margin: 0 0 4px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--panel-muted); }
+      nav h2 span { flex: 1; }
+      nav h2 button { width: auto; padding: 2px 6px; font-weight: 600; }
+      .filter { display: flex; align-items: center; border-radius: 7px; }
+      .filter:hover { background: var(--panel-select); }
+      .filter .use { flex: 1; min-width: 0; }
+      .filter .use:hover { background: none; }
+      .filter .use span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .filter .small { width: auto; flex: none; padding: 5px 6px; font-size: 11px; color: var(--panel-muted); opacity: 0; }
+      .filter:hover .small, .filter .small:focus-visible, .filter.hide .small.off { opacity: 1; }
+      .filter .small:hover { color: var(--panel-fg); }
+      .filter.only { background: var(--accent); color: var(--panel); }
+      .filter.only small, .filter.only .small, .filter.only .small:hover { color: inherit; }
+      .filter.hide .use span { text-decoration: line-through; color: var(--panel-muted); }
+      .filter.none:not(.only) .use { opacity: 0.55; }
+      #edit { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+      #edit p { margin: 6px 2px 0; font-size: 12px; color: var(--panel-muted); }
+      #edit textarea { min-height: 90px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+      #edit [data-filter="ready"] { padding: 6px 2px 0; font-size: 12px; font-weight: 600; color: var(--panel-muted); }
+      #edit .row { gap: 8px; }
+      #edit .quiet { width: auto; padding: 0 2px; font-size: 12px; }
+      #edit .quiet:hover { background: none; }
+      #edit .button { width: auto; padding: 0 10px; background: var(--panel-select); }
+      #edit .button.primary { background: var(--panel-fg); }
+      main { min-width: 0; padding-top: 14px; outline: none; }
+      .banner { margin-bottom: 14px; padding: 12px 14px; border-radius: 10px; background: var(--panel-select); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+      .banner b { display: block; }
+      .banner .button { margin-top: 8px; background: var(--card); }
+      .file { margin-bottom: 14px; border: 1px solid var(--line); border-radius: 10px; }
+      .file > .head { position: sticky; top: 56px; z-index: 2; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border-radius: 10px 10px 0 0; background: color-mix(in srgb, var(--panel-fg) 4%, var(--panel)); }
+      .file.shut > .head { border-radius: 10px; }
+      .head .fold { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; text-align: left; }
+      .head .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+      .head svg { width: 10px; height: 10px; flex: none; fill: none; stroke: var(--panel-muted); stroke-width: 2; transform: rotate(90deg); }
+      .shut .head svg { transform: none; }
+      .tag { flex: none; padding: 1px 6px; border-radius: 5px; background: var(--panel-select); color: var(--panel-muted); font-size: 11px; font-weight: 600; }
+      .quiet { flex: none; color: var(--panel-muted); font-weight: 600; }
+      .quiet:hover { color: var(--panel-fg); }
+      .head label { display: flex; align-items: center; gap: 5px; flex: none; color: var(--panel-muted); }
+      .nothing { padding: 16px; color: var(--panel-muted); }
+
+      table { width: 100%; border-collapse: collapse; table-layout: fixed; line-height: 20px; }
+      table tr:last-child td:first-child { border-bottom-left-radius: 9px; }
+      col.no { width: 46px; }
+      td { padding: 0; vertical-align: top; }
+      td.no { position: relative; padding-right: 8px; color: var(--panel-muted); font-size: 11px; text-align: right; opacity: 0.75; }
+      td.no[data-i] { cursor: pointer; }
+      td.no::before { content: attr(data-n); }
+      td.code { padding: 0 10px 0 20px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; position: relative; tab-size: 4; }
+      td.code::before { content: attr(data-s); position: absolute; left: 7px; color: var(--panel-muted); }
+      td.a { background: var(--add); } td.d { background: var(--del); }
+      td.none { background: color-mix(in srgb, var(--panel-fg) 3%, transparent); }
+      .a mark { background: var(--add-word); } .d mark { background: var(--del-word); }
+      mark { color: inherit; border-radius: 3px; }
+      tr.line:hover td.no[data-i]:last-of-type { opacity: 1; }
+      .plusone { position: absolute; z-index: 1; left: 0; top: 0; width: 20px; height: 20px; border-radius: 6px; background: var(--accent); color: var(--panel); font: 700 15px/19px system-ui; text-align: center; opacity: 0; }
+      td.code:hover .plusone, td.no:hover + td.code .plusone, .plusone:focus-visible { opacity: 1; }
+      td.picked { box-shadow: inset 0 0 0 100px color-mix(in srgb, var(--accent) 16%, transparent); }
+      tr.hunk td { padding: 3px 12px; background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--panel-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .k { color: var(--key); } .s { color: var(--str); } .n { color: var(--num); } .c { color: var(--rem); }
+
+      .talk { padding: 10px 14px; border-block: 1px solid var(--line); background: color-mix(in srgb, var(--panel-fg) 3%, var(--panel)); font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Ubuntu, sans-serif; }
+      .thread { max-width: 680px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+      .thread + .thread { margin-top: 8px; }
+      .thread .where { margin-bottom: 6px; color: var(--panel-muted); font-size: 12px; }
+      .thread pre { margin: 0 0 8px; padding: 6px 8px; max-height: 120px; overflow: auto; border-radius: 6px; background: var(--panel-select); font-size: 12px; }
+      .says + .says { margin-top: 10px; }
+      .says b { font-size: 12px; } .says b small { font-weight: 400; color: var(--panel-muted); }
+      .says div { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+      .says code { padding: 1px 4px; border-radius: 4px; background: var(--panel-select); }
+      .links { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; }
+      .done { display: flex; gap: 10px; color: var(--panel-muted); }
+      .done span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #empty { padding: 120px 20px; text-align: center; color: var(--panel-muted); font-size: 14px; }
+      @media (max-width: 860px) { #page { grid-template-columns: minmax(0, 1fr); } nav { position: static; max-height: none; padding-bottom: 0; } #filter, #files { display: none; } }
+    </style>
+  </head>
+  <body>
+    <header hidden>
+      <div class="what"><h1></h1><small id="sum"></small></div>
+      <div class="seg" role="group" aria-label="Layout"><button data-view="one">Unified</button><button data-view="two">Split</button></div>
+      <button class="button primary" id="open-finish" aria-expanded="false">Finish review</button>
+    </header>
+    <div id="finish" hidden>
+      <p id="count"></p>
+      <p id="unseen" hidden></p>
+      <textarea id="note" placeholder="Anything else? (optional)" aria-label="Overall note"></textarea>
+      <div class="row"><span class="grow"></span><button class="button" data-send="changes_requested">Ask for changes</button><button class="button primary" data-send="approved">Approve</button></div>
+    </div>
+    <div id="page" hidden>
+      <nav aria-label="Files"><div id="filters"></div><input id="filter" type="search" placeholder="Find a file" spellcheck="false" /><div id="files"></div></nav>
+      <main tabindex="-1"><div id="top"></div><div id="diff"></div></main>
+    </div>
+    <div id="empty" hidden></div>
+    <script src="common.js"></script>
+    <script src="review.js"></script>
+  </body>
+</html>

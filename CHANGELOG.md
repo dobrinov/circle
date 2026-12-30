@@ -7,6 +7,17 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- Review an AI agent's code changes in Circle. When an agent asks for a review, the
+  changes open in a tab, side by side or in one column. Comment on lines or whole
+  files, then approve or ask for changes: your comments go straight back to the
+  agent, and its answers and new version appear in the same tab.
+- Filters in a review show only some files, such as the database and the API, or
+  hide others, such as tests. The ready-made ones know the common frameworks,
+  databases and API formats; change them or make your own. The agent hears which
+  files you didn't see.
+
 ### Changed
 
 - The pointer that shows what an AI agent is doing is simpler: one flat, dark shape

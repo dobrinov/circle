@@ -17,6 +17,7 @@ pub mod model;
 pub mod passwords;
 pub mod recorder;
 pub mod remote;
+pub mod review;
 pub mod scheme;
 pub mod updater;
 pub mod usage;

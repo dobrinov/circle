@@ -13,6 +13,7 @@ use crate::{
     controller::{self, Turn},
     model::TabId,
     remote::{self, Session, call_on_ui},
+    review,
 };
 use serde_json::{Value, json};
 use std::{
@@ -146,11 +147,24 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ),
     ("screenshot", "Capture the visible page as PNG {tab?}"),
     ("eval", "Evaluate JavaScript in the page {expression, tab?}"),
+    (
+        "review",
+        "Show the user code changes to comment on {patch, title?, note?, folder?, review?, replies?: [{comment, text}]}",
+    ),
+    (
+        "review_answer",
+        "Wait half a minute for what they say about them {review}",
+    ),
 ];
 
 /// Runs a command once it's the agent's turn, and adds what the person did
 /// in the meantime.
 pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
+    match command {
+        "review" => return bring_review(args),
+        "review_answer" => return review_answer(&str_arg(args, "review")?),
+        _ => {}
+    }
     let tab = match command {
         "help" | "tabs" | "open" => None,
         _ => Some(tab_id(args)?),
@@ -192,6 +206,49 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
         }
     }
     Ok(result)
+}
+
+/// Shows changes to the person in a tab of Circle's own.
+fn bring_review(args: &Value) -> Result<Value, String> {
+    if !call_on_ui(controller::agent_may_open)? {
+        return Err("Circle is in fap mode, where agents can't open tabs".into());
+    }
+    let id = review::bring(args)?;
+    let shown = id.clone();
+    call_on_ui(move || controller::agent_brings_review(&shown))?;
+    Ok(json!({ "review": id }))
+}
+
+/// Waits a while for what the person says about them.
+fn review_answer(id: &str) -> Result<Value, String> {
+    let start = Instant::now();
+    let mut beat = 0;
+    loop {
+        if let Some(answer) = review::answer(id)? {
+            return Ok(answer);
+        }
+        let tab = id.to_owned();
+        if !call_on_ui(move || controller::review_is_open(&tab))? {
+            return Ok(json!({
+                "review": id,
+                "state": "closed",
+                "next": "The user closed the review without an answer, which isn't approval. Ask what they'd like to do.",
+            }));
+        }
+        if start.elapsed() > PERSON_TIMEOUT {
+            return Ok(json!({
+                "review": id,
+                "state": "waiting",
+                "next": "The user is still reviewing. Call review_feedback with this `review` to keep waiting. If you can't wait any longer, tell them to say when they're done, and call it then.",
+            }));
+        }
+        sleep(Duration::from_millis(300));
+        // Keeps the sidebar saying that the agent waits.
+        beat += 1;
+        if beat % 15 == 0 {
+            note_activity();
+        }
+    }
 }
 
 /// The page hears nothing more once it is on its way out.

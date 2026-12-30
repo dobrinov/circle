@@ -284,8 +284,11 @@ impl Controller {
             .and_then(|t| company.tabs.get(&t))
             .is_some_and(Company::is_busy);
         let active = self.agent_active_until.is_some_and(|t| t > Instant::now());
+        let review = crate::review::pending();
         let state = if company.paused {
             "paused"
+        } else if review.is_some() {
+            "review"
         } else if helping {
             "waiting"
         } else if company.tab.is_some_and(|t| !shown.contains(&t)) {
@@ -299,6 +302,7 @@ impl Controller {
             "active": active || company.paused || self.task_runs(),
             "state": state,
             "pointer": self.session.agent_pointer,
+            "review": review.map(|(_, title)| title),
             "tab": company.tab.and_then(|t| self.session.tab(t)).map(|t| t.display_title()),
         })
     }
@@ -427,7 +431,7 @@ impl Controller {
     /// Whether the person is watching the agent: its tab shows, and they
     /// aren't doing something there. Then its other tabs may come to the
     /// front; otherwise the tab on screen is theirs, and stays.
-    fn follows_agent(&self) -> bool {
+    pub(super) fn follows_agent(&self) -> bool {
         let shown = self.shown_tabs();
         let company = &self.company;
         !company.away
@@ -438,7 +442,7 @@ impl Controller {
             && !self.person_is_at_it()
     }
 
-    fn person_is_at_it(&self) -> bool {
+    pub(super) fn person_is_at_it(&self) -> bool {
         self.in_front() && usage::idle_seconds() < AT_IT_SECS
     }
 
