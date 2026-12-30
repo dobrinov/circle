@@ -13,16 +13,6 @@ as you go; `cargo xtask release <version>` turns them into a release.
   anything on a page and ask Claude Code about it, or have it changed (⌥⇧C, or
   the puzzle button). It works together with the Tweak app, which also sees
   what you point at in Circle. Turn it off at `circle://extensions`.
-
-### Fixed
-
-- macOS: VoiceOver, and apps that read other apps' windows, found nothing in
-  web pages. Pages in fap mode are only described to VoiceOver.
-
-## [0.5.0] - 2026-12-30
-
-### Added
-
 - AI agents notice when you step in. If you click or type on the page an agent is
   using, it waits until you're done, then hears what you did (not what you typed)
   and goes on from there, or leaves you the tab if you took it elsewhere.
@@ -47,6 +37,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Fixed
 
+- macOS: VoiceOver, and apps that read other apps' windows, found nothing in
+  web pages. Pages in fap mode are only described to VoiceOver.
 - Agents wait for a page from a slow server, instead of reading the one before it.
 
 ## [0.4.2] - 2026-12-29

@@ -167,7 +167,7 @@
     const drafts = mine.filter((c) => c.status === "draft");
     const openCount = mine.filter((c) => c.status !== "resolved").length;
     const label = !state.connected
-      ? h("span", { class: "tb-label warn", title: IN_CIRCLE ? "Open the Tweak app to connect Claude Code" : "Run `npx tweak connect` in a terminal" }, "Agent not connected")
+      ? h("span", { class: "tb-label warn", title: IN_CIRCLE ? "Open the Tweak app to connect Claude Code" : "Run `npm run bridge` in the Tweak folder" }, "Agent not connected")
       : state.project && !state.noProject
         ? h(
             "span",
