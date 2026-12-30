@@ -5017,6 +5017,7 @@ impl Controller {
             "renamed": tab.custom_title.is_some(),
             "favicon": tab.favicon,
             "live": live.is_some(),
+            "agent": self.agent_in(tab.id),
             "loading": live.is_some_and(|l| l.loading),
             "home": tab.home_url,
             "moved": tab.home_url.as_ref().is_some_and(|h| *h != tab.url),

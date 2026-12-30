@@ -243,7 +243,7 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
                 .get("background")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let show = !background && call_on_ui(controller::agent_may_show)?;
+            let show = !background && call_on_ui(|| controller::agent_may_show(false))?;
             let tab = call_on_ui(move || controller::agent_open(&url, !show))??;
             if !background {
                 call_on_ui(move || controller::agent_uses(tab, false))?;
@@ -253,7 +253,7 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
         }
         "activate" => {
             let tab = tab_arg(args)?;
-            let show = call_on_ui(controller::agent_may_show)?;
+            let show = call_on_ui(|| controller::agent_may_show(true))?;
             if show {
                 call_on_ui(move || controller::agent_activate(tab))?;
             } else {

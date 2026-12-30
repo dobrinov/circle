@@ -183,6 +183,8 @@ pub(super) struct AgentCompany {
     backstage: std::collections::HashSet<TabId>,
     /// The tab the robot is in.
     robot: Option<TabId>,
+    /// Every tab it used in this piece of work.
+    used: std::collections::HashSet<TabId>,
 }
 
 /// Whether the agent may act in a tab now.
@@ -369,10 +371,32 @@ impl Controller {
         }
     }
 
-    /// Whether bringing a tab to the front would take the person away from
-    /// something.
-    fn person_elsewhere(&self) -> bool {
-        self.company.away || (self.in_front() && usage::idle_seconds() < AT_IT_SECS)
+    /// Whether the person is watching the agent: its tab shows, and they
+    /// aren't doing something there. Then its other tabs may come to the
+    /// front; otherwise the tab on screen is theirs, and stays.
+    fn follows_agent(&self) -> bool {
+        let shown = self.shown_tabs();
+        let company = &self.company;
+        !company.away
+            && (shown.is_empty() || company.tab.is_some_and(|t| shown.contains(&t)))
+            && !shown
+                .iter()
+                .any(|t| company.tabs.get(t).is_some_and(Company::is_busy))
+            && !self.person_is_at_it()
+    }
+
+    fn person_is_at_it(&self) -> bool {
+        self.in_front() && usage::idle_seconds() < AT_IT_SECS
+    }
+
+    /// Whether an agent is using a tab, to mark it in the sidebar. The one it
+    /// is in now comes with `true`.
+    pub(super) fn agent_in(&self, tab: TabId) -> Option<bool> {
+        let working = self.task_runs()
+            || self.company.paused
+            || self.agent_active_until.is_some_and(|t| t > Instant::now());
+        (working && self.agents_allowed() && self.company.used.contains(&tab))
+            .then(|| self.company.tab == Some(tab))
     }
 
     /// Lays out a tab that isn't showing as if it were, so the agent can
@@ -523,7 +547,8 @@ impl Controller {
 pub fn agent_default_tab() -> Option<TabId> {
     with_controller(|c| {
         let own = c.company.tab.filter(|t| c.session.tab(*t).is_some());
-        own.filter(|_| c.company.away)
+        // The tab on screen is only the agent's if it is using it.
+        own.filter(|t| c.company.away || !c.shown_tabs().contains(t))
             .or_else(|| c.session.active_tab())
     })
     .flatten()
@@ -536,10 +561,12 @@ pub fn agent_uses(tab: TabId, wants_front: bool) {
         if c.session.is_private_tab(tab) {
             return;
         }
+        let follows = c.follows_agent();
         c.company.tab = Some(tab);
+        c.company.used.insert(tab);
         if c.shown_tabs().contains(&tab) {
             c.company.away = false;
-        } else if wants_front && !c.person_elsewhere() {
+        } else if wants_front && follows {
             c.activate(tab);
         } else {
             c.work_backstage(tab);
@@ -578,8 +605,12 @@ pub fn agent_robot_shows(tab: TabId, on: bool, done: Sender<()>) {
 }
 
 /// Whether the agent may bring something of its own to the front.
-pub fn agent_may_show() -> bool {
-    with_controller(|c| !c.person_elsewhere()).unwrap_or(false)
+///
+/// `asked`: it was asked to show it, which also may happen while the person
+/// is in another app, such as where they talk to the agent.
+pub fn agent_may_show(asked: bool) -> bool {
+    with_controller(|c| c.follows_agent() || (asked && !c.company.away && !c.in_front()))
+        .unwrap_or(false)
 }
 
 /// Says that the agent has something to show, instead of just showing it.

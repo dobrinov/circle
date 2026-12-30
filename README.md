@@ -124,8 +124,8 @@ To let an agent you started yourself use Circle:
 
 You can use Circle while an agent works. If you step in on its page, to solve a
 captcha or correct a field, it waits until you're done, hears what you did and
-goes on from there. If you're in another tab, it works in its own without
-bringing it to the front. It is told which fields and buttons you used on its
+goes on from there. If you're in another tab, you both work at the same
+time: it stays in its own, marked in the sidebar, without bringing it to the front. It is told which fields and buttons you used on its
 page, but not what you typed, nor what you do elsewhere.
 
 Tools: `circle_tabs`, `circle_open`, `circle_navigate`, `circle_activate`,

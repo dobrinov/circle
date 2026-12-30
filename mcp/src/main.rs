@@ -25,7 +25,7 @@ The user may use the browser while you work. In your tab, Circle waits until the
 then tells you what they did, in a `user` field or instead of doing what you asked: decide \
 from your task whether that was help (keep it and go on from there) or something unrelated \
 (leave them the tab and work in a new one), and ask if you can't tell. Tabs work without \
-showing, so don't bring yours to the front while they are busy elsewhere. \
+showing, so work in one of your own while the user is in another, and don't bring it to the front unless they ask to see it. \
 Ask the user before submitting forms that buy, send, post or delete anything.";
 
 fn tab_prop() -> Value {

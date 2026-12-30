@@ -385,6 +385,14 @@
       }
       .tab:hover .x { display: grid; }
 
+      /* A tab an agent is using. */
+      .ai { flex: none; height: 16px; padding: 0 5px; border-radius: 4px; display: grid; place-items: center; font-size: 9px; font-weight: 700; letter-spacing: 0.06em; color: white; background: var(--accent); opacity: 0.75; }
+      .ai.now { opacity: 1; animation: ai-now 1.6s ease-in-out infinite; }
+      @keyframes ai-now { 50% { opacity: 0.55; } }
+      @media (prefers-reduced-motion: reduce) { .ai.now { animation: none; } }
+      .fav { position: relative; }
+      .fav .ai { position: absolute; right: 3px; bottom: 3px; height: 14px; padding: 0 4px; }
+
       /* Pages from a local dev server. */
       .dev {
         flex: none;

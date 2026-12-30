@@ -43,6 +43,7 @@
     if (tab.id === state.active) classes.push("active");
     if (!tab.live) classes.push("unloaded");
     if (tab.moved) classes.push("moved");
+    if (tab.agent != null) classes.push("agent");
     if (state.split && state.split.includes(tab.id)) classes.push("split");
     return classes.join(" ");
   }
@@ -117,6 +118,13 @@
   };
 
   // What a favorite's tile shows.
+  // Marks a tab an agent is using; the one it is in now pulses.
+  function agentMark(tab) {
+    if (tab.agent == null) return "";
+    const label = tab.agent ? "An agent is working in this tab" : "An agent is using this tab";
+    return `<span class="ai${tab.agent ? " now" : ""}" title="${label}">AI</span>`;
+  }
+
   function favoriteFace(tab) {
     const info = circle.googleApp(tab);
     if (!info) return circle.icon(tab, 20);
@@ -213,7 +221,7 @@
     const tip = tab.renamed ? `${circle.title(tab)}\n${tab.page_title || ""}\n${tab.url}` : `${circle.title(tab)}\n${tab.url}`;
     return `<div class="tab ${tabClasses(tab)}" draggable="true" data-id="${tab.id}" data-section="${section}"${folder ? ` data-in-folder="${folder}"` : ""} title="${circle.esc(tip)}">
       ${leading}<span class="title ellipsis">${circle.esc(circle.shortTitle(tab))}</span>
-      ${circle.isLocal(tab.url) ? DEV_BADGE : ""}${unsplit}${reset}<button class="x" data-close="${tab.id}" title="${closeTitle}">${X_ICON}</button>
+      ${agentMark(tab)}${circle.isLocal(tab.url) ? DEV_BADGE : ""}${unsplit}${reset}<button class="x" data-close="${tab.id}" title="${closeTitle}">${X_ICON}</button>
     </div>`;
   }
 
@@ -379,7 +387,7 @@
     circle.html(favs, state.favorites.length
       ? state.favorites
           .map(
-            (t) => `<div class="fav ${tabClasses(t)}" draggable="true" data-id="${t.id}" data-section="favorites" ${circle.googleApp(t) ? `aria-label="${circle.esc(circle.title(t))}"` : `title="${circle.esc(circle.title(t))}"`}>${favoriteFace(t)}</div>`,
+            (t) => `<div class="fav ${tabClasses(t)}" draggable="true" data-id="${t.id}" data-section="favorites" ${circle.googleApp(t) ? `aria-label="${circle.esc(circle.title(t))}"` : `title="${circle.esc(circle.title(t))}"`}>${favoriteFace(t)}${agentMark(t)}</div>`,
           )
           .join("")
       : "");

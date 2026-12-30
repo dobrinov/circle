@@ -14,6 +14,7 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - AI agents notice when you step in. If you click or type on the page an agent is
   using, it waits until you're done, then hears what you did (not what you typed)
   and goes on from there, or leaves you the tab if you took it elsewhere.
+- Tabs an agent is using have an “AI” badge in the sidebar.
 - Pause and Continue for agents, in the sidebar.
 - Give an agent a task from a tab: press ⌘J (Ctrl+J elsewhere), or right-click
   the page, and say what you want done. Claude Code on your computer does it in
@@ -27,8 +28,9 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Changed
 
-- An AI agent no longer pulls you to its tab while you're using another: it
-  clicks, types and takes screenshots there without showing it.
+- You and an AI agent can work at the same time in different tabs. It clicks,
+  types and takes screenshots in its own without bringing it to the front, unless
+  you're watching it work.
 
 ## [0.4.2] - 2026-12-29
 
