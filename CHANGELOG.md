@@ -21,16 +21,21 @@ as you go; `cargo xtask release <version>` turns them into a release.
   that tab while the sidebar shows its steps, then its answer, which you can
   reply to. It only has the browser, unless you choose a folder where it may
   change files. Works without turning on agent control.
-- A little robot shows what an AI agent is doing: it flies to what the agent
-  clicks, types and reads, waves while it waits for you, and naps while paused.
-  It moves out of your way and never takes a click. In Settings, pick a pointer,
-  a blocky robot, a robot dog or a secret agent instead, or turn it off.
+- A big pointer shows what an AI agent is doing, turning into something else for
+  each thing: an arrow on its way, a hand to click, a text cursor to type, a
+  magnifier to read, a camera for screenshots, an hourglass while it waits for
+  you, a check mark when done, a question mark when stuck. It moves out of your
+  way and never takes a click. You can turn it off in Settings.
 
 ### Changed
 
 - You and an AI agent can work at the same time in different tabs. It clicks,
   types and takes screenshots in its own without bringing it to the front, unless
   you're watching it work.
+
+### Fixed
+
+- Agents wait for a page from a slow server, instead of reading the one before it.
 
 ## [0.4.2] - 2026-12-29
 

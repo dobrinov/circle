@@ -164,7 +164,11 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
     } else if command == "open" && is_paused() {
         return Err(PAUSED_TEXT.into());
     }
-    let mut result = run_command(command, args)?;
+    let result = run_command(command, args);
+    if let (Some(tab), Err(_)) = (tab, &result) {
+        pointer(tab, "oops", None, 1500, 0)?;
+    }
+    let mut result = result?;
     if let Some(object) = result.as_object_mut()
         // `eval` returns what the page says, as it is.
         && command != "eval"
@@ -183,6 +187,9 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
     }
     Ok(result)
 }
+
+/// The page hears nothing more once it is on its way out.
+const LOAD_LEAD: u64 = 120;
 
 const PAUSED_TEXT: &str = "The user paused you in Circle, so nothing was done. Tell them where you got to; they press Continue in Circle's sidebar when you may go on. Don't keep trying.";
 
@@ -269,8 +276,10 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
         "navigate" => {
             let tab = tab_arg(args)?;
             let url = str_arg(args, "url")?;
+            pointer(tab, "load", None, 15_000, LOAD_LEAD)?;
             call_on_ui(move || controller::agent_navigate(tab, &url))??;
             wait_for_load(tab)?;
+            pointer_thinks(tab)?;
             page_info(tab)
         }
         "back" | "forward" | "reload" => {
@@ -280,8 +289,10 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
                 "forward" => "history.forward()",
                 _ => "location.reload()",
             };
+            pointer(tab, "load", None, 15_000, LOAD_LEAD)?;
             evaluate(tab, expression)?;
             wait_for_load(tab)?;
+            pointer_thinks(tab)?;
             page_info(tab)
         }
         "read" => {
@@ -290,12 +301,12 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
                 .get("max_chars")
                 .and_then(Value::as_u64)
                 .unwrap_or(20_000);
-            robot(tab, "read", None, 1800, 0)?;
+            pointer(tab, "read", None, 1800, 0)?;
             evaluate(tab, &format!("({READ_JS})({max})"))
         }
         "snapshot" => {
             let tab = tab_arg(args)?;
-            robot(tab, "read", None, 1800, 0)?;
+            pointer(tab, "read", None, 1800, 0)?;
             let options = json!({
                 "max": args.get("max").and_then(Value::as_u64).unwrap_or(400),
                 "visible": args.get("visible").and_then(Value::as_bool).unwrap_or(false),
@@ -308,8 +319,8 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             let target = element_target(args)?;
             let mut session = open_session(tab)?;
             let point = element_center(&mut session, &target)?;
-            // A click as the robot's hand comes down.
-            robot(tab, "tap", Some(point), 500, 550)?;
+            // A click as the pointer's tip comes down.
+            pointer(tab, "tap", Some(point), 500, 550)?;
             click_at(&mut session, point)?;
             sleep(Duration::from_millis(300));
             drop(session);
@@ -323,7 +334,7 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             let mut session = open_session(tab)?;
             if let Ok(target) = element_target(args) {
                 let point = element_center(&mut session, &target)?;
-                robot(tab, "type", Some(point), 1200, 350)?;
+                pointer(tab, "type", Some(point), 1200, 350)?;
                 click_at(&mut session, point)?;
                 if clear {
                     run(&mut session, &format!("({CLEAR_JS})({})", json!(target)))?;
@@ -343,7 +354,7 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
         "press" => {
             let tab = shown_tab(args)?;
             let key = str_arg(args, "key")?;
-            robot(tab, "type", None, 700, 0)?;
+            pointer(tab, "type", None, 700, 0)?;
             let mut session = open_session(tab)?;
             press_key(&mut session, &key)?;
             Ok(json!({ "pressed": key }))
@@ -356,6 +367,8 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             } else {
                 1
             };
+            let clip = if sign < 0 { "rise" } else { "scroll" };
+            pointer(tab, clip, None, 1000, 0)?;
             evaluate(
                 tab,
                 &format!(
@@ -382,9 +395,13 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
                 (_, Some(selector)) => format!("!!document.querySelector({})", json!(selector)),
                 _ => return Err("give text or selector".into()),
             };
+            if evaluate(tab, &check)? != json!(true) {
+                pointer(tab, "load", None, timeout.as_millis() as u32, 0)?;
+            }
             let start = Instant::now();
             while start.elapsed() < timeout {
                 if evaluate(tab, &check)? == json!(true) {
+                    pointer_thinks(tab)?;
                     return Ok(json!({ "found": true }));
                 }
                 sleep(Duration::from_millis(250));
@@ -395,14 +412,15 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             let tab = shown_tab(args)?;
             sleep(Duration::from_millis(150));
             let mut session = open_session(tab)?;
-            robot_shows(tab, false);
+            pointer_shows(tab, false);
             let result = session.call(
                 "Page.captureScreenshot",
                 json!({ "format": "png" }),
                 CALL_TIMEOUT,
             );
-            robot_shows(tab, true);
+            pointer_shows(tab, true);
             let result = result?;
+            pointer(tab, "look", None, 1000, 0)?;
             Ok(
                 json!({ "mime": "image/png", "data": result.get("data").cloned().unwrap_or_default() }),
             )
@@ -416,26 +434,31 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
     }
 }
 
-/// Has the robot act it out for whoever is looking, and gives it `lead`
+/// Has the pointer act it out for whoever is looking, and gives it `lead`
 /// milliseconds to get there first.
-fn robot(
+fn pointer(
     tab: TabId,
     clip: &'static str,
     at: Option<(f64, f64)>,
     ms: u32,
     lead: u64,
 ) -> Result<(), String> {
-    if call_on_ui(move || controller::agent_robot(tab, clip, at, ms))? {
+    if call_on_ui(move || controller::agent_pointer_does(tab, clip, at, ms))? {
         sleep(Duration::from_millis(lead));
     }
     Ok(())
 }
 
-/// Hides the robot, or shows it again, and waits until that's done. (Nothing
+/// Ends what the pointer was showing.
+fn pointer_thinks(tab: TabId) -> Result<(), String> {
+    pointer(tab, "think", None, 1, 0)
+}
+
+/// Hides the pointer, or shows it again, and waits until that's done. (Nothing
 /// is sent when it isn't there.)
-fn robot_shows(tab: TabId, on: bool) {
+fn pointer_shows(tab: TabId, on: bool) {
     let (tx, rx) = std::sync::mpsc::channel();
-    remote::run_on_ui(move || controller::agent_robot_shows(tab, on, tx));
+    remote::run_on_ui(move || controller::agent_pointer_shows(tab, on, tx));
     let _ = rx.recv_timeout(Duration::from_millis(500));
 }
 
@@ -541,7 +564,9 @@ fn wait_for_load(tab: TabId) -> Result<(), String> {
     sleep(Duration::from_millis(300));
     let start = Instant::now();
     while start.elapsed() < LOAD_TIMEOUT {
-        if let Ok(state) = evaluate(tab, "document.readyState")
+        // Until a slow server answers, the old document is still there.
+        if !call_on_ui(move || controller::agent_tab_loads(tab))?
+            && let Ok(state) = evaluate(tab, "document.readyState")
             && state == "complete"
         {
             return Ok(());

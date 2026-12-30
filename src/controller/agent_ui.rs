@@ -21,21 +21,10 @@ use std::{
 
 const WATCH_JS: &str = include_str!("../../ui/agent-watch.js");
 const WATCH_WORLD: &str = "circle-agent-watch";
-/// The robot (or another helper), with its pictures in it.
-fn robot_js(helper: AgentHelper) -> String {
-    let (name, sheet): (_, &[u8]) = match helper {
-        AgentHelper::Off | AgentHelper::Robot => {
-            ("robot", include_bytes!("../../ui/helpers/robot.webp"))
-        }
-        AgentHelper::Pointer => ("pointer", include_bytes!("../../ui/helpers/pointer.webp")),
-        AgentHelper::Blocky => ("blocky", include_bytes!("../../ui/helpers/blocky.webp")),
-        AgentHelper::Dog => ("dog", include_bytes!("../../ui/helpers/dog.webp")),
-        AgentHelper::Agent => ("agent", include_bytes!("../../ui/helpers/agent.webp")),
-    };
-    let sheet = crate::extensions::base64(sheet);
-    include_str!("../../ui/agent-robot.js")
-        .replace("\"__HELPER__\"", &format!("\"{name}\""))
-        .replacen("\"__SHEET__\"", &format!("\"{sheet}\""), 1)
+/// The pointer that shows what the agent does, with its pictures in it.
+fn pointer_js() -> String {
+    let sheet = crate::extensions::base64(include_bytes!("../../ui/agent-pointer.webp"));
+    include_str!("../../ui/agent-pointer.js").replacen("__SHEET__\"", &format!("{sheet}\""), 1)
 }
 /// The function through which the watcher reports to Circle.
 pub const WATCH_CALL: &str = "circleWatch";
@@ -181,8 +170,8 @@ pub(super) struct AgentCompany {
     closed: std::collections::HashSet<TabId>,
     /// Tabs working out of sight, laid out as if they showed.
     backstage: std::collections::HashSet<TabId>,
-    /// The tab the robot is in.
-    robot: Option<TabId>,
+    /// The tab the pointer is in.
+    pointer: Option<TabId>,
     /// Every tab it used in this piece of work.
     used: std::collections::HashSet<TabId>,
 }
@@ -214,7 +203,7 @@ impl Controller {
 
     /// Forgets everything about an agent that is gone.
     pub(super) fn agent_left(&mut self) {
-        self.robot_leaves();
+        self.pointer_leaves();
         for tab in std::mem::take(&mut self.company.backstage) {
             self.leave_backstage(tab);
         }
@@ -245,7 +234,7 @@ impl Controller {
             "task": self.task_json(),
             "active": active || company.paused || self.task_runs(),
             "state": state,
-            "helper": self.session.agent_helper,
+            "pointer": self.session.agent_pointer,
             "tab": company.tab.and_then(|t| self.session.tab(t)).map(|t| t.display_title()),
         })
     }
@@ -303,7 +292,7 @@ impl Controller {
         let was_busy = company.is_busy();
         company.hold(time);
         if !was_busy {
-            self.robot_mood();
+            self.pointer_mood();
         }
         self.ui_dirty = true;
         // The sidebar says when it's the agent's turn again.
@@ -452,9 +441,9 @@ impl Controller {
     pub(super) fn agent_idle(&mut self) {
         self.ui_dirty = true;
         if self.agent_active_until.is_some_and(|t| t > Instant::now()) || self.company.paused {
-            self.robot_mood();
+            self.pointer_mood();
         } else {
-            self.robot_leaves();
+            self.pointer_leaves();
             for tab in std::mem::take(&mut self.company.backstage) {
                 self.leave_backstage(tab);
             }
@@ -470,65 +459,72 @@ impl Controller {
                 company.busy = None;
             }
         }
-        self.robot_mood();
+        self.pointer_mood();
         self.ui_dirty = true;
     }
 
-    /// Has the robot do something in a tab that shows, and says whether it
+    /// Has the pointer do something in a tab that shows, and says whether it
     /// does. `call` is a call of one of its functions.
-    fn robot(&mut self, tab: TabId, call: String) -> bool {
-        if self.session.agent_helper == AgentHelper::Off || !self.shown_tabs().contains(&tab) {
+    fn pointer(&mut self, tab: TabId, call: String) -> bool {
+        if !self.session.agent_pointer
+            || !self.shown_tabs().contains(&tab)
+            || self.session.is_private_tab(tab)
+        {
             return false;
         }
         let Some(browser) = self.live.get(&tab).and_then(|l| l.view.browser()) else {
             return false;
         };
-        if self.company.robot != Some(tab) {
-            self.robot_leaves();
-            self.company.robot = Some(tab);
+        if self.company.pointer != Some(tab) {
+            self.pointer_leaves();
+            self.company.pointer = Some(tab);
         }
         let again = browser.clone();
-        let helper = self.session.agent_helper;
-        let there = format!(
-            "window.__circleRobot?.is({}) ? (__circleRobot.{call}, true) : false",
-            json!(helper)
-        );
+        let there = format!("window.__circlePointer ? (__circlePointer.{call}, true) : false");
         in_world(&browser, WATCH_WORLD, there, move |result| {
             if matches!(result, Some((Value::Bool(false), _))) {
-                let code = format!("{}\n__circleRobot.{call}", robot_js(helper));
+                let code = format!("{}\n__circlePointer.{call}", pointer_js());
                 in_world(&again, WATCH_WORLD, code, |_| {});
             }
         });
         true
     }
 
-    /// How the robot feels when it isn't doing anything.
-    fn robot_mood(&mut self) {
-        let Some(tab) = self.company.robot else {
+    /// What the pointer looks like when it isn't doing anything.
+    fn pointer_mood(&mut self) {
+        let Some(tab) = self.company.pointer else {
             return;
         };
         let busy = self.company.tabs.get(&tab).is_some_and(Company::is_busy);
         let mood = match (self.company.paused, busy) {
             (true, _) => "rest",
-            (_, true) => "wave",
-            _ => "hover",
+            (_, true) => "wait",
+            _ => "think",
         };
-        self.robot(tab, format!("mood('{mood}')"));
+        self.pointer(tab, format!("mood('{mood}')"));
     }
 
-    /// The page the robot was in was replaced by another.
-    pub(super) fn robot_returns(&mut self, tab: TabId) {
-        if self.company.robot == Some(tab) {
-            self.robot_mood();
+    /// The page the pointer was in was replaced by another.
+    pub(super) fn pointer_returns(&mut self, tab: TabId) {
+        if self.company.pointer == Some(tab) {
+            self.pointer_mood();
         }
     }
 
-    pub(super) fn robot_leaves(&mut self) {
-        let Some(tab) = self.company.robot.take() else {
+    pub(super) fn pointer_leaves(&mut self) {
+        self.pointer_parts(None);
+    }
+
+    /// Leaves after showing `clip`, if any.
+    pub(super) fn pointer_parts(&mut self, clip: Option<&str>) {
+        let Some(tab) = self.company.pointer.take() else {
             return;
         };
         if let Some(browser) = self.live.get(&tab).and_then(|l| l.view.browser()) {
-            let leave = "window.__circleRobot && __circleRobot.leave()".to_owned();
+            let leave = format!(
+                "window.__circlePointer && __circlePointer.leave({})",
+                json!(clip)
+            );
             in_world(&browser, WATCH_WORLD, leave, |_| {});
         }
     }
@@ -575,12 +571,12 @@ pub fn agent_uses(tab: TabId, wants_front: bool) {
     });
 }
 
-/// Shows the robot doing something in a tab, at a point of the page if given,
+/// Shows the pointer doing something in a tab, at a point of the page if given,
 /// for `ms`. Says whether anyone can see it.
-pub fn agent_robot(tab: TabId, clip: &'static str, at: Option<(f64, f64)>, ms: u32) -> bool {
+pub fn agent_pointer_does(tab: TabId, clip: &'static str, at: Option<(f64, f64)>, ms: u32) -> bool {
     let (x, y) = at.unzip();
     with_controller(|c| {
-        c.robot(
+        c.pointer(
             tab,
             format!("act('{clip}', {}, {}, {ms})", json!(x), json!(y)),
         )
@@ -588,16 +584,16 @@ pub fn agent_robot(tab: TabId, clip: &'static str, at: Option<(f64, f64)>, ms: u
     .unwrap_or(false)
 }
 
-/// Takes the robot out of the picture, or puts it back. Tells `done` once
+/// Takes the pointer out of the picture, or puts it back. Tells `done` once
 /// that has happened.
-pub fn agent_robot_shows(tab: TabId, on: bool, done: Sender<()>) {
+pub fn agent_pointer_shows(tab: TabId, on: bool, done: Sender<()>) {
     let browser = with_controller(|c| {
-        let there = c.company.robot == Some(tab);
+        let there = c.company.pointer == Some(tab);
         there.then(|| c.live.get(&tab)?.view.browser()).flatten()
     })
     .flatten();
     if let Some(browser) = browser {
-        let code = format!("window.__circleRobot && __circleRobot.show({on})");
+        let code = format!("window.__circlePointer && __circlePointer.show({on})");
         in_world(&browser, WATCH_WORLD, code, move |_| {
             let _ = done.send(());
         });
@@ -623,6 +619,11 @@ pub fn agent_points_at(tab: TabId) {
             title.unwrap_or_default()
         ));
     });
+}
+
+/// Whether a tab is on its way to a page.
+pub fn agent_tab_loads(tab: TabId) -> bool {
+    with_controller(|c| c.live.get(&tab).is_some_and(|l| l.loading)).unwrap_or(false)
 }
 
 pub fn agent_turn(tab: TabId) -> Turn {

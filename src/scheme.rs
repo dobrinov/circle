@@ -245,29 +245,9 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../resources/icons/circle-128.png"),
     ),
     (
-        "/helpers/robot.webp",
+        "/agent-pointer.webp",
         "image/webp",
-        include_bytes!("../ui/helpers/robot.webp"),
-    ),
-    (
-        "/helpers/pointer.webp",
-        "image/webp",
-        include_bytes!("../ui/helpers/pointer.webp"),
-    ),
-    (
-        "/helpers/blocky.webp",
-        "image/webp",
-        include_bytes!("../ui/helpers/blocky.webp"),
-    ),
-    (
-        "/helpers/dog.webp",
-        "image/webp",
-        include_bytes!("../ui/helpers/dog.webp"),
-    ),
-    (
-        "/helpers/agent.webp",
-        "image/webp",
-        include_bytes!("../ui/helpers/agent.webp"),
+        include_bytes!("../ui/agent-pointer.webp"),
     ),
 ];
 

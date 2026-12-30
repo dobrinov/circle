@@ -174,6 +174,7 @@ impl Controller {
     }
 
     fn end_task(&mut self, ok: bool, text: String) {
+        self.pointer_parts(Some(if ok { "done" } else { "oops" }));
         self.task.running = None;
         self.task.answer = Some((ok, text));
         crate::remote::set_task_access(false);
@@ -185,6 +186,7 @@ impl Controller {
     /// The sidebar's Stop: ends the task, or else turns agent control off.
     pub(super) fn stop_agent(&mut self) {
         if self.task_runs() {
+            self.pointer_leaves();
             self.end_task(false, "Stopped.".into());
         } else if self.session.agent_access {
             self.handle_action(Action::ToggleAgentAccess);

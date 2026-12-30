@@ -117,11 +117,7 @@
 
   $("archive").addEventListener("change", (e) => update({ archive_after_hours: Number(e.target.value) }));
   $("agent").addEventListener("click", (e) => update({ agent_access: e.target.getAttribute("aria-checked") !== "true" }));
-  for (const button of $("helpers").children) {
-    const helper = button.dataset.value;
-    if (helper !== "off") button.firstElementChild.style.backgroundImage = `url(helpers/${helper}.webp)`;
-    button.addEventListener("click", () => update({ agent_helper: helper }));
-  }
+  $("agent-pointer").addEventListener("click", (e) => update({ agent_pointer: e.target.getAttribute("aria-checked") !== "true" }));
   $("history").addEventListener("click", () => circle.action("show_history"));
   $("stats").addEventListener("click", () => circle.action("show_stats"));
   $("clear").addEventListener("click", () => circle.action("clear_browsing_data"));
@@ -291,11 +287,7 @@
     archive.value = String(s.archive_after_hours);
 
     $("agent").setAttribute("aria-checked", s.agent_access);
-    for (const button of $("helpers").children) {
-      const on = button.dataset.value === s.agent_helper;
-      button.classList.toggle("on", on);
-      button.setAttribute("aria-checked", on);
-    }
+    $("agent-pointer").setAttribute("aria-checked", s.agent_pointer !== false);
 
     $("passwords-enabled").setAttribute("aria-checked", s.passwords_enabled !== false);
     $("passwords-offer").setAttribute("aria-checked", s.passwords_offer !== false);

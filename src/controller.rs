@@ -9,8 +9,7 @@
 use crate::{
     client::{self, Role},
     model::{
-        AgentHelper, Appearance, DevToolsDock, Location, SIDEBAR_MAX, SIDEBAR_MIN, Section,
-        Session, TabId, now,
+        Appearance, DevToolsDock, Location, SIDEBAR_MAX, SIDEBAR_MIN, Section, Session, TabId, now,
     },
     views::{self, SIDEBAR_WIDTH},
 };
@@ -447,7 +446,7 @@ pub enum UiCmd {
         #[serde(default)]
         agent_access: Option<bool>,
         #[serde(default)]
-        agent_helper: Option<AgentHelper>,
+        agent_pointer: Option<bool>,
         #[serde(default)]
         auto_update: Option<bool>,
         #[serde(default)]
@@ -1988,7 +1987,7 @@ impl Controller {
             Cmd::PageLoaded(tab) => {
                 self.inject_password_helper(tab);
                 self.watch_company(tab);
-                self.robot_returns(tab);
+                self.pointer_returns(tab);
                 self.hush(tab);
             }
             Cmd::UsageTick => self.usage_tick(),
@@ -2345,7 +2344,7 @@ impl Controller {
                 archive_after_hours,
                 devtools_dock,
                 agent_access,
-                agent_helper,
+                agent_pointer,
                 auto_update,
                 spotlight_blur,
                 recording_clicks,
@@ -2397,10 +2396,11 @@ impl Controller {
                 if agent_access.is_some_and(|on| on != self.session.agent_access) {
                     self.handle_action(Action::ToggleAgentAccess);
                 }
-                if let Some(helper) = agent_helper {
-                    // The new one comes with the agent's next act.
-                    self.robot_leaves();
-                    self.session.agent_helper = helper;
+                if let Some(on) = agent_pointer {
+                    if !on {
+                        self.pointer_leaves();
+                    }
+                    self.session.agent_pointer = on;
                 }
                 if let Some(key) = forget_grant {
                     self.session.grants.remove(&key);
@@ -4065,7 +4065,7 @@ impl Controller {
             "archive_after_hours": self.session.archive_after_hours,
             "devtools_dock": self.session.devtools_dock,
             "agent_access": self.session.agent_access,
-            "agent_helper": self.session.agent_helper,
+            "agent_pointer": self.session.agent_pointer,
             "grants": self.session.grants.keys().collect::<Vec<_>>(),
             "profile_dir": self.session_path.parent().map(|p| p.display().to_string()),
             "version": env!("CARGO_PKG_VERSION"),
@@ -5421,8 +5421,9 @@ mod passwords_ui;
 mod task_ui;
 mod usage_ui;
 pub use agent_ui::{
-    Turn, WATCH_CALL, agent_default_tab, agent_may_show, agent_news, agent_points_at, agent_robot,
-    agent_robot_shows, agent_tab_was_closed, agent_told_away, agent_turn, agent_uses,
+    Turn, WATCH_CALL, agent_default_tab, agent_may_show, agent_news, agent_pointer_does,
+    agent_pointer_shows, agent_points_at, agent_tab_loads, agent_tab_was_closed, agent_told_away,
+    agent_turn, agent_uses,
 };
 use passwords_ui::confirm_owner;
 
