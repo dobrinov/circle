@@ -5461,13 +5461,10 @@ pub fn agent_ensure_loaded(tab: TabId) -> Result<(), String> {
 
 /// Shows "agent active" in the sidebar for a little while after each request.
 pub fn note_agent_activity() {
-    const SHOW_FOR: std::time::Duration = std::time::Duration::from_secs(20);
     with_controller(|c| {
         c.agent_asked();
-        c.agent_active_until = Some(std::time::Instant::now() + SHOW_FOR);
-        c.ui_dirty = true;
+        c.agent_shows();
     });
-    schedule(Timer::AgentIdle, SHOW_FOR.as_millis() as i64 + 500);
 }
 
 mod agent_ui;
@@ -5482,7 +5479,7 @@ mod viewer_ui;
 pub use agent_ui::{
     Turn, WATCH_CALL, agent_default_tab, agent_may_show, agent_news, agent_pointer_does,
     agent_pointer_shows, agent_points_at, agent_tab_loads, agent_tab_was_closed, agent_told_away,
-    agent_turn, agent_uses,
+    agent_turn, agent_uses, agent_was_held,
 };
 use passwords_ui::confirm_owner;
 
