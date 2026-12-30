@@ -184,7 +184,7 @@ impl Controller {
     }
 
     /// Whether you're in Circle, not in another app.
-    fn in_front(&self) -> bool {
+    pub(super) fn in_front(&self) -> bool {
         #[cfg(target_os = "macos")]
         return self.window.is_some() && crate::mac::is_active();
         #[cfg(not(target_os = "macos"))]

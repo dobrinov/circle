@@ -15,7 +15,11 @@
 //! Several clients can attach to one tab: request ids are rewritten so each
 //! client gets its own responses, and events go to everyone attached.
 
-use crate::{agent, controller, model::TabId};
+use crate::{
+    agent,
+    controller::{self, WATCH_CALL},
+    model::TabId,
+};
 use cef::*;
 use serde_json::{Value, json};
 use std::{
@@ -398,6 +402,14 @@ fn deliver(browser_id: i32, message: &[u8]) {
         };
         return reply(result);
     }
+    // From Circle's own watcher; no client's business.
+    if value["method"] == "Runtime.bindingCalled" && value["params"]["name"] == WATCH_CALL {
+        let payload = value["params"]["payload"].as_str().unwrap_or_default();
+        if let Ok(event) = serde_json::from_str(payload) {
+            controller::dispatch(controller::Cmd::AgentCompany(browser_id, event));
+        }
+        return;
+    }
     BRIDGE.with(|bridge| {
         let mut bridge = bridge.borrow_mut();
         let id = value.get("id").and_then(Value::as_i64);
@@ -511,6 +523,10 @@ impl Session {
             next_id: 0,
             events: std::collections::VecDeque::new(),
         })
+    }
+
+    pub fn tab(&self) -> TabId {
+        self.tab
     }
 
     /// Sends a CDP command without waiting for its result.
@@ -824,6 +840,9 @@ fn serve_cdp(
                         socket.send(Message::Text(refusal.to_string().into()))?;
                         continue;
                     }
+                    if agent && text.contains("\"Input.") {
+                        agent::acts_soon(tab);
+                    }
                     run_on_ui(move || {
                         if let Err(err) = forward(tab, client, &text) {
                             eprintln!("circle: CDP: {err}");
@@ -869,6 +888,9 @@ fn agent_may_send(text: &str) -> Result<(), Value> {
         )
     {
         return refuse("not available to agents");
+    }
+    if agent::is_paused() && (domain == "Input" || method == "Page.navigate") {
+        return refuse("the user paused the agent in Circle; wait until they continue");
     }
     if method == "Page.navigate"
         && !message["params"]["url"]

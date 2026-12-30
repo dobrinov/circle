@@ -31,7 +31,7 @@ control on; don't retry in a loop.
    text, and `circle_screenshot` when layout or visuals matter.
 3. **Act**: `circle_click {ref}`, `circle_type {ref, text, submit?}`,
    `circle_press {key}`, `circle_scroll`. These are real mouse and keyboard
-   events and bring the tab to the front.
+   events. They work in a tab that isn't showing, too.
 4. **Check**: actions return the page's new URL and title. Use `circle_wait_for`
    for content that loads later, then snapshot again: **refs go stale whenever
    the page changes**, so never reuse refs from an older snapshot.
@@ -39,6 +39,28 @@ control on; don't retry in a loop.
 Prefer refs over CSS selectors; use `selector` only for elements a snapshot
 doesn't list. `circle_eval` runs JavaScript in the page and returns JSON; use it
 for precise extraction (e.g. a table's rows), not for clicking.
+
+## Sharing the browser
+
+The user may use Circle while you work. Circle notices, and tells you in a
+`user` field of a result, or as the reason it didn't do what you asked:
+
+- **`helping`**: they clicked or typed in your tab. Circle waited until they were
+  done; `did` lists it (which field, never what they typed). Decide with your
+  task in mind:
+  - It moves the task on (they solved a captcha, signed in, corrected a field,
+    pressed the button you were about to): take a new snapshot, keep what they
+    did, never undo or repeat it, and go on from there.
+  - It has nothing to do with the task: leave them the tab and go on in a new
+    one.
+  - You can't tell: ask in one sentence.
+- **`took_over`**: they opened another address in your tab. Go on in a new one.
+- **`elsewhere`**: they're busy in another tab. Go on in yours, and pass `tab`
+  every time. Don't call `circle_activate`.
+
+If they closed your tab or paused you, don't work around it. When you need them
+(a password, a code, a captcha), say so and stop there: once they've done it,
+your next call tells you.
 
 ## Etiquette
 

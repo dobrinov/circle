@@ -113,6 +113,11 @@ pub enum Action {
     NewSpace,
     ClearToday,
     ToggleAgentAccess,
+    /// Keeps the agent from doing anything until it may continue.
+    PauseAgent,
+    ContinueAgent,
+    /// Goes to the tab the agent is working in.
+    ShowAgentTab,
     DockDevTools(DevToolsDock),
     ShowHistory,
     /// Website statistics and off-limits hours.
@@ -746,6 +751,8 @@ pub enum Cmd {
     Toast(String),
     /// Re-check whether an agent is still active.
     AgentIdle,
+    /// What the person did in a page an agent uses, by browser.
+    AgentCompany(c_int, Value),
     /// Inspect the element at a point in a tab (from the context menu).
     Inspect(TabId, Point),
     /// From an image's right-click menu, with its address.
@@ -1274,6 +1281,8 @@ pub struct Controller {
     save_scheduled: bool,
     /// Until when the sidebar shows that an agent is in control.
     agent_active_until: Option<std::time::Instant>,
+    /// What the person does while an agent is at work.
+    company: agent_ui::AgentCompany,
     /// Loaded tabs an agent has driven; their pages are told so.
     automated: std::collections::HashSet<TabId>,
     /// The sidebar's current (possibly animating) width.
@@ -1573,14 +1582,23 @@ impl Controller {
             },
             sidebar_animation: None,
             agent_active_until: None,
+            company: Default::default(),
             automated: Default::default(),
         }
     }
 
     fn handle(&mut self, cmd: Cmd) {
         match cmd {
-            Cmd::Ui(cmd) => self.handle_ui(cmd),
-            Cmd::Action(action) => self.handle_action(action),
+            Cmd::Ui(_) | Cmd::Action(_) => {
+                self.person_asks(&cmd);
+                let active = self.session.active_tab();
+                match cmd {
+                    Cmd::Ui(cmd) => self.handle_ui(cmd),
+                    Cmd::Action(action) => self.handle_action(action),
+                    _ => unreachable!(),
+                }
+                self.person_asked(active);
+            }
             Cmd::WindowCreated(window, overlay, peek) => {
                 self.window = Some(window);
                 self.overlay = overlay;
@@ -1858,7 +1876,8 @@ impl Controller {
                 }
                 self.ui_dirty = true;
             }
-            Cmd::AgentIdle => self.ui_dirty = true,
+            Cmd::AgentIdle => self.agent_idle(),
+            Cmd::AgentCompany(browser, event) => self.company_event(browser, event),
             Cmd::Inspect(tab, point) => self.open_dev_tools(tab, Some(point)),
             Cmd::CopyImage(tab, url) => {
                 if let Some(host) = self.host(tab) {
@@ -1929,6 +1948,7 @@ impl Controller {
             }
             Cmd::PageLoaded(tab) => {
                 self.inject_password_helper(tab);
+                self.watch_company(tab);
                 self.hush(tab);
             }
             Cmd::UsageTick => self.usage_tick(),
@@ -2784,6 +2804,7 @@ impl Controller {
             Action::ToggleAgentAccess => {
                 self.session.agent_access = !self.session.agent_access;
                 crate::remote::set_agent_access(self.session.agent_access);
+                self.agent_left();
                 let text = if self.session.agent_access {
                     "Agents can now control Circle"
                 } else {
@@ -2792,6 +2813,9 @@ impl Controller {
                 self.toast(text.to_owned());
                 self.changed();
             }
+            Action::PauseAgent => self.pause_agent(true),
+            Action::ContinueAgent => self.pause_agent(false),
+            Action::ShowAgentTab => self.show_agent_tab(),
             Action::ClearToday => {
                 let space = self.session.active_space;
                 let ids: Vec<TabId> = self.session.spaces[space]
@@ -3118,11 +3142,13 @@ impl Controller {
     fn mark_automated(&mut self, id: TabId) {
         if self.automated.insert(id) {
             self.with_browser(Some(id), tell_automated);
+            self.watch_company(id);
         }
     }
 
     fn destroy_live(&mut self, id: TabId) {
         self.drop_guard(id);
+        self.company_tab_closed(id);
         self.automated.remove(&id);
         self.ext_tab_ids.remove(&id);
         self.extension_tab_gone(id);
@@ -3181,6 +3207,7 @@ impl Controller {
         if shown.len() < 2 && self.folded().is_none() {
             self.split = None;
         }
+        self.end_backstage(&shown);
         self.sync_guards();
         self.layout_pages();
         self.make_split_grip();
@@ -5032,10 +5059,7 @@ impl Controller {
                 "since": since,
                 "saving": self.recording_saving,
             })),
-            "agent": {
-                "enabled": self.session.agent_access,
-                "active": self.agent_active_until.is_some_and(|t| t > std::time::Instant::now()),
-            },
+            "agent": self.agent_json(),
             "palette": {
                 "mode": self.palette_mode,
                 "backdrop": self.palette_shown && self.palette_mode.is_some_and(|m| m != PaletteMode::Find),
@@ -5045,8 +5069,6 @@ impl Controller {
     }
 }
 
-/// Runs `code` in one of Circle's own pages, never in anything else the
-/// view might show.
 fn tell_automated(browser: &Browser) {
     crate::remote::command(
         browser,
@@ -5056,6 +5078,40 @@ fn tell_automated(browser: &Browser) {
     );
 }
 
+/// Runs `expression` in an isolated world of the browser's main frame, creating
+/// the world if needed; `done` gets the result's value and the world's
+/// execution context.
+fn in_world(
+    browser: &Browser,
+    world: &'static str,
+    expression: String,
+    done: impl FnOnce(Option<(Value, i64)>) + 'static,
+) {
+    let target = browser.clone();
+    crate::remote::command(browser, "Page.getFrameTree", json!({}), move |tree| {
+        let frame = tree
+            .ok()
+            .and_then(|t| t["frameTree"]["frame"]["id"].as_str().map(str::to_owned));
+        let Some(frame) = frame else {
+            return done(None);
+        };
+        let world = json!({ "frameId": frame, "worldName": world });
+        let again = target.clone();
+        crate::remote::command(&target, "Page.createIsolatedWorld", world, move |world| {
+            let Some(context) = world.ok().and_then(|w| w["executionContextId"].as_i64()) else {
+                return done(None);
+            };
+            let params =
+                json!({ "contextId": context, "expression": expression, "returnByValue": true });
+            crate::remote::command(&again, "Runtime.evaluate", params, move |result| {
+                done(result.ok().map(|r| (r["result"]["value"].clone(), context)));
+            });
+        });
+    });
+}
+
+/// Runs `code` in one of Circle's own pages, never in anything else the
+/// view might show.
 fn run_js(view: &BrowserView, code: &str) {
     if let Some(frame) = view.browser().and_then(|b| b.main_frame())
         && CefString::from(&frame.url())
@@ -5184,10 +5240,6 @@ pub fn agent_tabs() -> Value {
     .unwrap_or(Value::Null)
 }
 
-pub fn agent_active_tab() -> Option<TabId> {
-    with_controller(|c| c.session.active_tab()).flatten()
-}
-
 /// Whether a tab is in fap mode (assumed so if the browser is busy).
 pub fn tab_is_private(tab: TabId) -> bool {
     with_controller(|c| c.session.is_private_tab(tab)).unwrap_or(true)
@@ -5256,6 +5308,7 @@ pub fn agent_activate(tab: TabId) {
 pub fn agent_close(tab: TabId) {
     with_controller(|c| {
         if !c.session.is_private_tab(tab) {
+            c.automated.remove(&tab); // not closed by the person
             c.close_tab(tab);
         }
     });
@@ -5295,18 +5348,24 @@ pub fn agent_ensure_loaded(tab: TabId) -> Result<(), String> {
 pub fn note_agent_activity() {
     const SHOW_FOR: std::time::Duration = std::time::Duration::from_secs(20);
     with_controller(|c| {
+        c.agent_asked();
         c.agent_active_until = Some(std::time::Instant::now() + SHOW_FOR);
         c.ui_dirty = true;
     });
     schedule(Timer::AgentIdle, SHOW_FOR.as_millis() as i64 + 500);
 }
 
+mod agent_ui;
 mod ext_tabs;
 mod extensions_ui;
 mod google_ui;
 mod network_ui;
 mod passwords_ui;
 mod usage_ui;
+pub use agent_ui::{
+    Turn, WATCH_CALL, agent_default_tab, agent_may_show, agent_news, agent_points_at,
+    agent_tab_was_closed, agent_told_away, agent_turn, agent_uses,
+};
 use passwords_ui::confirm_owner;
 
 #[cfg(test)]

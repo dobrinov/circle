@@ -262,9 +262,21 @@
     drawExtensions();
 
     // An agent is driving the browser.
-    $("agent").innerHTML = state.agent.enabled && state.agent.active
-      ? '<span class="pulse"></span><span class="grow"><b>Agent in control</b></span><button data-agent-stop title="Turn off agent control">Stop</button>'
-      : "";
+    const agent = state.agent;
+    const says = {
+      here: ["Agent in control", ""],
+      waiting: ["Agent waits for you", "Go ahead, it goes on when you're done"],
+      elsewhere: ["Agent at work", agent.tab ? `In “${agent.tab}”` : ""],
+      paused: ["Agent paused", ""],
+    }[agent.state] || ["Agent in control", ""];
+    const agentButtons = {
+      waiting: '<button data-agent="continue_agent" title="You\'re done: let the agent go on">Continue</button>',
+      elsewhere: '<button data-agent="show_agent_tab" title="Go to the agent\'s tab">Show</button><button data-agent="pause_agent" title="Keep the agent from doing anything for now">Pause</button>',
+      paused: '<button data-agent="continue_agent">Continue</button>',
+    }[agent.state] || '<button data-agent="pause_agent" title="Keep the agent from doing anything for now">Pause</button>';
+    circle.html($("agent"), agent.enabled && agent.active
+      ? `<span class="pulse ${circle.esc(agent.state)}"></span><span class="grow"><b>${says[0]}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="toggle_agent_access" title="Turn off agent control">Stop</button></span>`
+      : "");
 
     // A recording in progress, with its running time.
     // A bug report being recorded.
@@ -429,7 +441,8 @@
   );
 
   document.addEventListener("click", (event) => {
-    if (event.target.closest("[data-agent-stop]")) return circle.action("toggle_agent_access");
+    const agentButton = event.target.closest("[data-agent]");
+    if (agentButton) return circle.action(agentButton.dataset.agent);
     if (event.target.closest("[data-end-private]")) return circle.action("end_private");
     if (event.target.closest("[data-clear-today]")) return circle.action("clear_today");
     if (event.target.closest("#dlprog")) return $("library-btn").click();

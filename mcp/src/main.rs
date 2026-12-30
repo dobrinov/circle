@@ -21,10 +21,15 @@ const INSTRUCTIONS: &str = "Controls the user's Circle web browser: their real t
 logins and sessions. Typical loop: circle_tabs or circle_open, then circle_snapshot to \
 get element refs, then circle_click / circle_type with those refs, then circle_read or \
 circle_screenshot to check the result. Take a new snapshot after the page changes. \
+The user may use the browser while you work. In your tab, Circle waits until they are done, \
+then tells you what they did, in a `user` field or instead of doing what you asked: decide \
+from your task whether that was help (keep it and go on from there) or something unrelated \
+(leave them the tab and work in a new one), and ask if you can't tell. Tabs work without \
+showing, so don't bring yours to the front while they are busy elsewhere. \
 Ask the user before submitting forms that buy, send, post or delete anything.";
 
 fn tab_prop() -> Value {
-    json!({ "type": "integer", "description": "Tab id from circle_tabs. Defaults to the active tab." })
+    json!({ "type": "integer", "description": "Tab id from circle_tabs. Defaults to the active tab, or yours while the user is in another." })
 }
 
 fn tools() -> Value {
@@ -74,7 +79,7 @@ fn tools() -> Value {
         ),
         tool(
             "activate",
-            "Switch the browser to a tab.",
+            "Show the user a tab. The other tools don't need it. If the user is busy in another tab, Circle only points them to yours (`shown` is false).",
             json!({ "tab": tab }),
             &["tab"],
             false
@@ -122,7 +127,7 @@ fn tools() -> Value {
         ),
         tool(
             "click",
-            "Click an element (real mouse events). Brings the tab to the front.",
+            "Click an element (real mouse events).",
             target.clone(),
             &[],
             false
@@ -157,7 +162,7 @@ fn tools() -> Value {
         ),
         tool(
             "screenshot",
-            "Take a PNG screenshot of what the tab shows. Brings the tab to the front.",
+            "Take a PNG screenshot of what the tab shows.",
             json!({ "tab": tab }),
             &[],
             true
@@ -247,9 +252,15 @@ fn call_tool(name: &str, args: &Value) -> Value {
         return tool_error(format!("unknown tool {name}"));
     };
     match call_circle(command, args) {
-        Ok(result) if command == "screenshot" => json!({
-            "content": [{ "type": "image", "data": result["data"], "mimeType": "image/png" }],
-        }),
+        Ok(result) if command == "screenshot" => {
+            let mut content =
+                vec![json!({ "type": "image", "data": result["data"], "mimeType": "image/png" })];
+            if let Some(user) = result.get("user") {
+                content
+                    .push(json!({ "type": "text", "text": json!({ "user": user }).to_string() }));
+            }
+            json!({ "content": content })
+        }
         Ok(result) => json!({
             "content": [{ "type": "text", "text": serde_json::to_string_pretty(&result).unwrap_or_default() }],
             "structuredContent": if result.is_object() { result } else { json!({ "result": result }) },

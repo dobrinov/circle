@@ -83,37 +83,6 @@ wrap_run_file_dialog_callback! {
     }
 }
 
-/// Runs `expression` in the password helper's world of the browser's main
-/// frame, creating the world if needed; `done` gets the result's value and
-/// the world's execution context.
-fn in_world(
-    browser: &Browser,
-    expression: String,
-    done: impl FnOnce(Option<(Value, i64)>) + 'static,
-) {
-    let target = browser.clone();
-    remote::command(browser, "Page.getFrameTree", json!({}), move |tree| {
-        let frame = tree
-            .ok()
-            .and_then(|t| t["frameTree"]["frame"]["id"].as_str().map(str::to_owned));
-        let Some(frame) = frame else {
-            return done(None);
-        };
-        let world = json!({ "frameId": frame, "worldName": passwords::WORLD });
-        let again = target.clone();
-        remote::command(&target, "Page.createIsolatedWorld", world, move |world| {
-            let Some(context) = world.ok().and_then(|w| w["executionContextId"].as_i64()) else {
-                return done(None);
-            };
-            let params =
-                json!({ "contextId": context, "expression": expression, "returnByValue": true });
-            remote::command(&again, "Runtime.evaluate", params, move |result| {
-                done(result.ok().map(|r| (r["result"]["value"].clone(), context)));
-            });
-        });
-    });
-}
-
 /// Asks for Touch ID or Windows Hello off the UI thread, then shows or
 /// copies the password.
 pub(super) fn confirm_owner(id: u64, copy: bool) {
@@ -177,7 +146,12 @@ impl Controller {
             return;
         }
         if let Some(browser) = self.live.get(&tab).and_then(|l| l.view.browser()) {
-            in_world(&browser, passwords::CONTENT_JS.to_owned(), |_| {});
+            in_world(
+                &browser,
+                passwords::WORLD,
+                passwords::CONTENT_JS.to_owned(),
+                |_| {},
+            );
         }
     }
 
@@ -189,7 +163,7 @@ impl Controller {
             return;
         };
         let take = "window.__circlePw ? __circlePw.take() : '[]'".to_owned();
-        in_world(&browser, take, move |result| {
+        in_world(&browser, passwords::WORLD, take, move |result| {
             if let Some((Value::String(text), context)) = result {
                 let events = serde_json::from_str(&text).unwrap_or_default();
                 dispatch(Cmd::PasswordsNews(tab, context, events));

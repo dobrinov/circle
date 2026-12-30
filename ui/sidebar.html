@@ -455,6 +455,7 @@
 
       #agent:not(:empty) {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 8px;
         margin: -2px 0 10px;
@@ -472,7 +473,10 @@
         background: var(--accent);
         animation: pulse 1.4s ease-in-out infinite;
       }
-      #agent .grow { flex: 1; }
+      #agent .pulse.waiting, #agent .pulse.paused { animation: none; opacity: 0.45; }
+      #agent .grow { flex: 1 1 110px; min-width: 0; }
+      #agent small { display: block; font-weight: 400; color: var(--muted); }
+      #agent .buttons { display: flex; gap: 4px; margin-left: auto; }
       #agent button { padding: 3px 8px; border-radius: 6px; background: var(--hover); font-weight: 600; }
       @keyframes pulse { 50% { opacity: 0.35; } }
 

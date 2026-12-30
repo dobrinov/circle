@@ -7,6 +7,18 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- AI agents notice when you step in. If you click or type on the page an agent is
+  using, it waits until you're done, then hears what you did (not what you typed)
+  and goes on from there, or leaves you the tab if you took it elsewhere.
+- Pause and Continue for agents, in the sidebar.
+
+### Changed
+
+- An AI agent no longer pulls you to its tab while you're using another: it
+  clicks, types and takes screenshots there without showing it.
+
 ## [0.4.2] - 2026-12-29
 
 ### Added

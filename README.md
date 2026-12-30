@@ -100,8 +100,8 @@ Circle can be controlled by AI agents through the
 default:
 
 1. In Circle, open the command bar (`⌘T`) and run **Allow Agent Control**.
-   While an agent is acting, the sidebar shows **Agent in control** with a
-   **Stop** button.
+   While an agent is acting, the sidebar shows **Agent in control** with
+   **Pause** and **Stop** buttons.
 2. Register the bundled MCP server with your agent, e.g. Claude Code:
 
    ```sh
@@ -112,6 +112,12 @@ default:
    On Windows it is `circle-mcp.exe` next to `circle.exe`.
 3. Optionally install the skill that teaches agents how to use it well:
    `cp -r skills/circle-browser ~/.claude/skills/`.
+
+You can use Circle while an agent works. If you step in on its page, to solve a
+captcha or correct a field, it waits until you're done, hears what you did and
+goes on from there. If you're in another tab, it works in its own without
+bringing it to the front. It is told which fields and buttons you used on its
+page, but not what you typed, nor what you do elsewhere.
 
 Tools: `circle_tabs`, `circle_open`, `circle_navigate`, `circle_activate`,
 `circle_close`, `circle_back`/`forward`/`reload`, `circle_read`,

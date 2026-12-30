@@ -4,15 +4,23 @@
 //! Commands run on the control server's worker threads. Browser state is
 //! touched on the UI thread through the controller; page work goes through a
 //! CDP session, so clicks and typing are real input events.
+//!
+//! The person may be using the browser at the same time: the agent waits its
+//! turn in a tab they're busy in, and hears what they did there before it does
+//! more (see `controller/agent_ui.rs`).
 
 use crate::{
-    controller,
+    controller::{self, Turn},
     model::TabId,
     remote::{self, Session, call_on_ui},
 };
 use serde_json::{Value, json};
 use std::{
-    sync::atomic::{AtomicU64, Ordering},
+    collections::VecDeque,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     thread::sleep,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -20,7 +28,79 @@ use std::{
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How long a command waits for the person to finish. The agent's own tools
+/// give up on a command after a minute or so.
+const PERSON_TIMEOUT: Duration = Duration::from_secs(35);
+/// Commands that change something, for which the agent has to know what the
+/// page is like now.
+const ACTS: &[&str] = &[
+    "close", "navigate", "back", "forward", "reload", "click", "type", "press", "scroll", "eval",
+];
+
 static LAST_ACTIVITY: AtomicU64 = AtomicU64::new(0);
+static PAUSED: AtomicBool = AtomicBool::new(false);
+/// When agents clicked or typed (tab, from, until; Unix milliseconds), to
+/// tell their input from the person's.
+static ACTED: Mutex<VecDeque<(TabId, u64, u64)>> = Mutex::new(VecDeque::new());
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+fn acted(tab: TabId, from: u64, until: u64) {
+    let mut acted = ACTED.lock().unwrap();
+    acted.push_back((tab, from, until));
+    if acted.len() > 200 {
+        acted.pop_front();
+    }
+}
+
+/// An agent is about to send input to a tab over its own CDP connection.
+pub fn acts_soon(tab: TabId) {
+    let now = now_ms();
+    acted(tab, now, now + 250);
+}
+
+/// Whether something that happened in a tab at `at` was an agent's doing.
+pub fn was_acting(tab: TabId, at: u64) -> bool {
+    ACTED
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(t, from, until)| *t == tab && (*from..=*until).contains(&at))
+}
+
+pub fn set_paused(paused: bool) {
+    PAUSED.store(paused, Ordering::SeqCst);
+}
+
+pub fn is_paused() -> bool {
+    PAUSED.load(Ordering::SeqCst)
+}
+
+/// Sends input to the page, on record as the agent's.
+fn input(session: &mut Session, method: &str, params: Value) -> Result<(), String> {
+    let from = now_ms();
+    // On record before it happens: the page tells of it at once.
+    acted(session.tab(), from, from + CALL_TIMEOUT.as_millis() as u64);
+    let result = session.call(method, params, CALL_TIMEOUT);
+    // What a click sets off, such as a field taking the focus, comes a
+    // little later.
+    let until = now_ms() + 60;
+    let tab = session.tab();
+    if let Some(entry) = ACTED
+        .lock()
+        .unwrap()
+        .iter_mut()
+        .rev()
+        .find(|(t, f, _)| *t == tab && *f == from)
+    {
+        entry.2 = until;
+    }
+    result.map(|_| ())
+}
 
 /// Records that an agent is active, so Circle can show it in the sidebar.
 pub fn note_activity() {
@@ -35,7 +115,10 @@ pub fn note_activity() {
 pub const COMMANDS: &[(&str, &str)] = &[
     ("tabs", "List open tabs and spaces"),
     ("open", "Open a URL in a new tab {url, background?}"),
-    ("activate", "Switch to a tab {tab}"),
+    (
+        "activate",
+        "Show the user a tab {tab}; the other commands don't need it",
+    ),
     ("close", "Close a tab {tab}"),
     ("navigate", "Load a URL or search in a tab {url, tab?}"),
     ("back", "Go back {tab?}"),
@@ -64,7 +147,88 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("eval", "Evaluate JavaScript in the page {expression, tab?}"),
 ];
 
+/// Runs a command once it's the agent's turn, and adds what the person did
+/// in the meantime.
 pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
+    let tab = match command {
+        "help" | "tabs" | "open" => None,
+        _ => Some(tab_id(args)?),
+    };
+    if let Some(tab) = tab {
+        wait_for_turn(tab)?;
+        if ACTS.contains(&command)
+            && let Some(news) = call_on_ui(move || controller::agent_news(tab))?
+        {
+            return Err(stepped_in(tab, &news));
+        }
+    } else if command == "open" && is_paused() {
+        return Err(PAUSED_TEXT.into());
+    }
+    let mut result = run_command(command, args)?;
+    if let Some(object) = result.as_object_mut()
+        // `eval` returns what the page says, as it is.
+        && command != "eval"
+    {
+        let news = match tab {
+            Some(tab) => call_on_ui(move || controller::agent_news(tab))?,
+            None => None,
+        };
+        let news = match news {
+            Some(news) => Some(news),
+            None => call_on_ui(controller::agent_told_away)?,
+        };
+        if let Some(news) = news {
+            object.insert("user".into(), news);
+        }
+    }
+    Ok(result)
+}
+
+const PAUSED_TEXT: &str = "The user paused you in Circle, so nothing was done. Tell them where you got to; they press Continue in Circle's sidebar when you may go on. Don't keep trying.";
+
+/// Waits while the person is busy in the tab.
+fn wait_for_turn(tab: TabId) -> Result<(), String> {
+    let start = Instant::now();
+    loop {
+        let turn = call_on_ui(move || controller::agent_turn(tab))?;
+        if turn == Turn::Agent {
+            return Ok(());
+        }
+        if start.elapsed() > PERSON_TIMEOUT {
+            return Err(match turn {
+                Turn::Paused => PAUSED_TEXT.into(),
+                _ => format!(
+                    "The user is still busy in tab {tab}, so nothing was done. Do something that doesn't need this tab, or try again in a while."
+                ),
+            });
+        }
+        sleep(Duration::from_millis(200));
+        // Keeps the sidebar saying that the agent waits.
+        if start.elapsed().as_millis() % 5000 < 200 {
+            note_activity();
+        }
+    }
+}
+
+/// Why a command wasn't run: the page isn't the one the agent knew.
+fn stepped_in(tab: TabId, news: &Value) -> String {
+    let did: Vec<&str> = news["did"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let at = page_info(tab).ok();
+    let at = at.as_ref().and_then(|p| p["url"].as_str());
+    format!(
+        "Not done: the user did something in tab {tab} first. They {}.{} {} Take a new snapshot before you act: refs may have changed.",
+        did.join(", then "),
+        at.map_or_else(String::new, |url| format!(" The page is now {url}.")),
+        news["note"].as_str().unwrap_or_default(),
+    )
+}
+
+fn run_command(command: &str, args: &Value) -> Result<Value, String> {
     match command {
         "help" => Ok(json!(
             COMMANDS
@@ -79,16 +243,23 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
                 .get("background")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let tab = call_on_ui(move || controller::agent_open(&url, background))??;
+            let show = !background && call_on_ui(controller::agent_may_show)?;
+            let tab = call_on_ui(move || controller::agent_open(&url, !show))??;
             if !background {
+                call_on_ui(move || controller::agent_uses(tab, false))?;
                 wait_for_load(tab)?;
             }
             Ok(json!({ "tab": tab }))
         }
         "activate" => {
             let tab = tab_arg(args)?;
-            call_on_ui(move || controller::agent_activate(tab))?;
-            Ok(json!({ "tab": tab }))
+            let show = call_on_ui(controller::agent_may_show)?;
+            if show {
+                call_on_ui(move || controller::agent_activate(tab))?;
+            } else {
+                call_on_ui(move || controller::agent_points_at(tab))?;
+            }
+            Ok(json!({ "tab": tab, "shown": show }))
         }
         "close" => {
             let tab = tab_arg(args)?;
@@ -131,7 +302,7 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
             evaluate(tab, &format!("({SNAPSHOT_JS})({options})"))
         }
         "click" => {
-            let tab = foreground_tab(args)?;
+            let tab = shown_tab(args)?;
             let target = element_target(args)?;
             let mut session = open_session(tab)?;
             let point = element_center(&mut session, &target)?;
@@ -141,7 +312,7 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
             page_info(tab)
         }
         "type" => {
-            let tab = foreground_tab(args)?;
+            let tab = shown_tab(args)?;
             let text = str_arg(args, "text")?;
             let clear = args.get("clear").and_then(Value::as_bool).unwrap_or(true);
             let submit = args.get("submit").and_then(Value::as_bool).unwrap_or(false);
@@ -153,7 +324,7 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
                     run(&mut session, &format!("({CLEAR_JS})({})", json!(target)))?;
                 }
             }
-            session.call("Input.insertText", json!({ "text": text }), CALL_TIMEOUT)?;
+            input(&mut session, "Input.insertText", json!({ "text": text }))?;
             if submit {
                 press_key(&mut session, "Enter")?;
                 sleep(Duration::from_millis(500));
@@ -165,7 +336,7 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
             page_info(tab)
         }
         "press" => {
-            let tab = foreground_tab(args)?;
+            let tab = shown_tab(args)?;
             let key = str_arg(args, "key")?;
             let mut session = open_session(tab)?;
             press_key(&mut session, &key)?;
@@ -215,7 +386,7 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
             Err("timed out waiting".into())
         }
         "screenshot" => {
-            let tab = foreground_tab(args)?;
+            let tab = shown_tab(args)?;
             sleep(Duration::from_millis(150));
             let mut session = open_session(tab)?;
             let result = session.call(
@@ -243,21 +414,37 @@ fn str_arg(args: &Value, name: &str) -> Result<String, String> {
         .ok_or_else(|| format!("missing '{name}'"))
 }
 
-/// The tab named in `args`, or the active one; loaded if it wasn't.
-fn tab_arg(args: &Value) -> Result<TabId, String> {
+/// The tab named in `args`, or the active one (the agent's own, while the
+/// person is in another).
+fn tab_id(args: &Value) -> Result<TabId, String> {
     let tab = match args.get("tab") {
         Some(Value::Number(n)) => n.as_u64().ok_or("bad tab id")?,
         Some(Value::String(s)) => s.parse().map_err(|_| "bad tab id")?,
-        _ => call_on_ui(controller::agent_active_tab)?.ok_or("no tab is open")?,
+        _ => call_on_ui(controller::agent_default_tab)?.ok_or("no tab is open")?,
     };
-    call_on_ui(move || controller::agent_ensure_loaded(tab))??;
+    if call_on_ui(move || controller::agent_tab_was_closed(tab))? {
+        return Err(format!(
+            "The user closed tab {tab}. If you still need the page, open it again in a new tab; if they may have meant you to stop, ask."
+        ));
+    }
     Ok(tab)
 }
 
-/// Like `tab_arg`, but also shows the tab: input and screenshots need it on screen.
-fn foreground_tab(args: &Value) -> Result<TabId, String> {
-    let tab = tab_arg(args)?;
-    call_on_ui(move || controller::agent_activate(tab))?;
+/// Like `tab_id`, with the tab loaded and laid out.
+fn tab_arg(args: &Value) -> Result<TabId, String> {
+    use_tab(args, false)
+}
+
+/// Like `tab_arg`, but shows the tab too, unless the person is busy with
+/// another one.
+fn shown_tab(args: &Value) -> Result<TabId, String> {
+    use_tab(args, true)
+}
+
+fn use_tab(args: &Value, show: bool) -> Result<TabId, String> {
+    let tab = tab_id(args)?;
+    call_on_ui(move || controller::agent_ensure_loaded(tab))??;
+    call_on_ui(move || controller::agent_uses(tab, show))?;
     Ok(tab)
 }
 
@@ -354,7 +541,7 @@ fn click_at(session: &mut Session, (x, y): (f64, f64)) -> Result<(), String> {
             params["button"] = json!("left");
             params["clickCount"] = json!(1);
         }
-        session.call("Input.dispatchMouseEvent", params, CALL_TIMEOUT)?;
+        input(session, "Input.dispatchMouseEvent", params)?;
     }
     Ok(())
 }
@@ -379,11 +566,11 @@ fn press_key(session: &mut Session, key: &str) -> Result<(), String> {
     if !text.is_empty() {
         down["text"] = json!(text);
     }
-    session.call("Input.dispatchKeyEvent", down, CALL_TIMEOUT)?;
-    session.call(
+    input(session, "Input.dispatchKeyEvent", down)?;
+    input(
+        session,
         "Input.dispatchKeyEvent",
         json!({ "type": "keyUp", "key": key_name, "code": code, "windowsVirtualKeyCode": key_code }),
-        CALL_TIMEOUT,
     )?;
     Ok(())
 }
@@ -476,6 +663,21 @@ mod tests {
         );
         assert_eq!(element_target(&json!({ "selector": "#q" })).unwrap(), "#q");
         assert!(element_target(&json!({})).is_err());
+    }
+
+    #[test]
+    fn tells_agents_from_people() {
+        acted(901, 1000, 1200);
+        assert!(was_acting(901, 1100));
+        assert!(!was_acting(901, 1201));
+        assert!(!was_acting(902, 1100), "another tab");
+    }
+
+    #[test]
+    fn acts_are_commands() {
+        for act in ACTS {
+            assert!(COMMANDS.iter().any(|(name, _)| name == act), "{act}");
+        }
     }
 
     #[test]
