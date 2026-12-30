@@ -37,6 +37,7 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - History, code reviews and bug reports use your space's color.
 - Links in "What's new" showed as raw text.
 
+## [0.7.0] - 2026-12-30
 
 ### Added
 
