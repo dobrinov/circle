@@ -126,6 +126,14 @@
       #url button:hover { background: var(--hover); }
       #menu.site { width: 236px; user-select: text; }
       #menu.site .head { padding: 5px 10px 2px; font-weight: 600; }
+      #menu.site .head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #menu.site .connection { padding: 0 10px 4px; font-size: 12px; color: var(--panel-muted); }
+      #menu.site .answer { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 4px 6px 4px 10px; border-top: 1px solid var(--line); }
+      #menu.site .answer .grow { flex: 1; min-width: 0; }
+      #menu.site .answer small { display: block; font-size: 11px; color: var(--panel-muted); }
+      #menu.site .answer button { width: auto; min-width: 28px; height: 26px; padding: 0 8px; border-radius: 6px; background: var(--panel-select); font-size: 12px; font-weight: 600; text-align: center; }
+      #menu.site .answer button:hover { background: color-mix(in srgb, var(--panel-fg) 12%, transparent); color: inherit; }
+      #menu.site dl[hidden] { display: none; }
       #menu.site .problem { padding: 0 10px 2px; color: var(--panel-muted); }
       #menu.site dl { margin: 4px 10px 6px; font-size: 12px; }
       #menu.site dt { margin-top: 6px; font-size: 11px; color: var(--panel-muted); }

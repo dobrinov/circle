@@ -361,6 +361,11 @@ pub enum UiCmd {
     },
     /// Opens the system's window for the page's certificate (macOS).
     ShowCertificate,
+    /// The site has to ask again for what is in `mask`.
+    SiteForget {
+        key: String,
+        mask: u32,
+    },
     ExtOpen {
         id: String,
         x: c_int,
@@ -616,6 +621,48 @@ pub struct PermissionRequest {
 
 const LOCATION: u32 = sys::cef_permission_request_types_t::CEF_PERMISSION_TYPE_GEOLOCATION as u32;
 
+/// The permissions in `mask`, each with its bit and what Circle calls it.
+fn permission_names(media: bool, mask: u32) -> Vec<(u32, &'static str)> {
+    use sys::cef_media_access_permission_types_t::*;
+    use sys::cef_permission_request_types_t::*;
+    let table: &[(u32, &str)] = if media {
+        &[
+            (
+                CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE as u32,
+                "microphone",
+            ),
+            (CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE as u32, "camera"),
+            (
+                CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE as u32,
+                "your screen",
+            ),
+        ]
+    } else {
+        &[
+            (CEF_PERMISSION_TYPE_CAMERA_STREAM as u32, "camera"),
+            (CEF_PERMISSION_TYPE_MIC_STREAM as u32, "microphone"),
+            (LOCATION, "your location"),
+            (CEF_PERMISSION_TYPE_NOTIFICATIONS as u32, "notifications"),
+            (CEF_PERMISSION_TYPE_CLIPBOARD as u32, "the clipboard"),
+            (CEF_PERMISSION_TYPE_MIDI_SYSEX as u32, "MIDI devices"),
+            (
+                CEF_PERMISSION_TYPE_MULTIPLE_DOWNLOADS as u32,
+                "multiple downloads",
+            ),
+            (CEF_PERMISSION_TYPE_STORAGE_ACCESS as u32, "storage access"),
+            (
+                CEF_PERMISSION_TYPE_WINDOW_MANAGEMENT as u32,
+                "window management",
+            ),
+        ]
+    };
+    table
+        .iter()
+        .filter(|(bit, _)| mask & bit != 0)
+        .copied()
+        .collect()
+}
+
 impl PermissionRequest {
     #[cfg(target_os = "macos")]
     fn wants_location(&self) -> bool {
@@ -654,43 +701,9 @@ impl PermissionRequest {
     }
 
     fn describe(&self) -> Vec<&'static str> {
-        use sys::cef_media_access_permission_types_t::*;
-        use sys::cef_permission_request_types_t::*;
-        let table: &[(u32, &str)] = if self.media {
-            &[
-                (
-                    CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE as u32,
-                    "microphone",
-                ),
-                (CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE as u32, "camera"),
-                (
-                    CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE as u32,
-                    "your screen",
-                ),
-            ]
-        } else {
-            &[
-                (CEF_PERMISSION_TYPE_CAMERA_STREAM as u32, "camera"),
-                (CEF_PERMISSION_TYPE_MIC_STREAM as u32, "microphone"),
-                (LOCATION, "your location"),
-                (CEF_PERMISSION_TYPE_NOTIFICATIONS as u32, "notifications"),
-                (CEF_PERMISSION_TYPE_CLIPBOARD as u32, "the clipboard"),
-                (CEF_PERMISSION_TYPE_MIDI_SYSEX as u32, "MIDI devices"),
-                (
-                    CEF_PERMISSION_TYPE_MULTIPLE_DOWNLOADS as u32,
-                    "multiple downloads",
-                ),
-                (CEF_PERMISSION_TYPE_STORAGE_ACCESS as u32, "storage access"),
-                (
-                    CEF_PERMISSION_TYPE_WINDOW_MANAGEMENT as u32,
-                    "window management",
-                ),
-            ]
-        };
-        let mut names: Vec<_> = table
-            .iter()
-            .filter(|(bit, _)| self.mask & bit != 0)
-            .map(|(_, name)| *name)
+        let mut names: Vec<_> = permission_names(self.media, self.mask)
+            .into_iter()
+            .map(|(_, name)| name)
             .collect();
         if names.is_empty() {
             names.push("additional permissions");
@@ -2469,7 +2482,7 @@ impl Controller {
                     self.session.agent_pointer = on;
                 }
                 if let Some(key) = forget_grant {
-                    self.forget_answer(&key);
+                    self.forget_answer(&key, u32::MAX);
                 }
                 self.changed();
                 self.push_settings();
@@ -2554,10 +2567,19 @@ impl Controller {
             UiCmd::SiteInfo { peek } => {
                 let tab = self.session.active_tab();
                 self.with_browser(tab, |browser| {
-                    let info = crate::certificate::describe(browser);
+                    let mut info = crate::certificate::describe(browser);
+                    info["answers"] = self.site_answers();
+                    info["zoom"] = browser
+                        .host()
+                        .map(|h| (1.2f64.powf(h.zoom_level()) * 100.0).round())
+                        .into();
                     let view = if peek { &self.peek } else { &self.sidebar };
                     run_js(view, &format!("window.circle&&circle.siteInfo({info})"));
                 });
+            }
+            UiCmd::SiteForget { key, mask } => {
+                self.forget_answer(&key, mask);
+                self.changed();
             }
             UiCmd::ShowCertificate => {
                 #[cfg(target_os = "macos")]

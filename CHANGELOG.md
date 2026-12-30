@@ -21,6 +21,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - Sites you blocked are listed in Settings › Privacy › What sites may use. Forget one
   there, reload its page, and it can ask again.
 - A dot marks tabs whose page has a question for you.
+- The card under the padlock shows what the site may use, with a button to make it ask
+  again, and the page's size. Pages without a secure connection have it too.
 
 ### Changed
 

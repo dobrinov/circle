@@ -106,13 +106,68 @@ impl Controller {
         self.changed();
     }
 
-    /// Settings: the site has to ask again.
-    pub(super) fn forget_answer(&mut self, key: &str) {
-        self.session.grants.remove(key);
-        self.session.blocked.remove(key);
-        if let Some(origin) = key.strip_prefix("prompt:") {
-            reset_permissions(origin, u32::MAX);
+    /// The site has to ask again for what is in `mask`.
+    pub(super) fn forget_answer(&mut self, key: &str, mask: u32) {
+        for answers in [&mut self.session.grants, &mut self.session.blocked] {
+            if let Some(kept) = answers.get_mut(key) {
+                *kept &= !mask;
+                if *kept == 0 {
+                    answers.remove(key);
+                }
+            }
         }
+        if let Some(origin) = key.strip_prefix("prompt:") {
+            for visit in &mut self.session.visits {
+                if visit.origin == origin {
+                    visit.mask &= !mask;
+                }
+            }
+            self.session.visits.retain(|v| v.mask != 0);
+            reset_permissions(origin, mask);
+        }
+    }
+
+    /// What the shown page's site was allowed or refused, for the card under
+    /// the padlock.
+    pub(super) fn site_answers(&self) -> Value {
+        let session = &self.session;
+        let Some(tab) = session
+            .active_tab()
+            .filter(|tab| !session.is_private_tab(*tab))
+            .and_then(|tab| session.tab(tab))
+        else {
+            return json!([]);
+        };
+        let origin = web_origin(&tab.url);
+        if origin.is_empty() {
+            return json!([]);
+        }
+        let mut rows = Vec::new();
+        let mut add = |key: &str, mask: u32, answer: &str| {
+            let Some((kind, site)) = key.split_once(':') else {
+                return;
+            };
+            if web_origin(site) != origin {
+                return;
+            }
+            if let Some(app) = kind.strip_prefix("app-") {
+                rows.push(json!({ "key": key, "mask": u32::MAX, "app": app, "answer": answer }));
+                return;
+            }
+            for (bit, name) in permission_names(kind == "media", mask) {
+                rows.push(json!({ "key": key, "mask": bit, "name": name, "answer": answer }));
+            }
+        };
+        for (key, mask) in &session.grants {
+            add(key, *mask, "allowed");
+        }
+        for (key, mask) in &session.blocked {
+            add(key, *mask, "blocked");
+        }
+        for visit in &session.visits {
+            add(&format!("prompt:{}", visit.origin), visit.mask, "once");
+        }
+        rows.into()
     }
 
     /// Takes back what was allowed for one visit, where that has ended: the

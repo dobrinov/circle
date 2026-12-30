@@ -5,6 +5,7 @@
   const X_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
   const RESET_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
   const LOCK_ICON = '<svg class="lock" viewBox="0 0 12 12"><rect x="2.5" y="5.5" width="7" height="5" rx="1"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5"/></svg>';
+  const OPEN_LOCK_ICON = '<svg class="lock" viewBox="0 0 12 12"><rect x="2.5" y="5.5" width="7" height="5" rx="1"/><path d="M4 5.5V3.5a2 2 0 0 1 3.8-.9"/></svg>';
 
   let state = null;
   let pending = null;
@@ -269,7 +270,7 @@
     // Moving to another tab ends an edit of this one's address.
     if (addressEdit && addressEdit.tab !== state.active) addressEdit.end();
     if (!addressEdit) circle.html($("url"), url
-      ? `${secure ? `<button data-site-info title="Connection and certificate" aria-label="Connection and certificate">${LOCK_ICON}</button>` : ""}<span class="text ellipsis">${circle.esc(shown)}<span class="path">${circle.esc(path)}</span></span>${local ? DEV_BADGE : ""}`
+      ? `${/^https?:/.test(url) ? `<button data-site-info title="About this site" aria-label="About this site">${secure ? LOCK_ICON : OPEN_LOCK_ICON}</button>` : ""}<span class="text ellipsis">${circle.esc(shown)}<span class="path">${circle.esc(path)}</span></span>${local ? DEV_BADGE : ""}`
       : '<span class="text ellipsis" style="color:var(--muted)">Search or enter address</span>');
 
     drawExtensions();
@@ -570,8 +571,24 @@
     input.onblur = finish;
   }
 
-  // The card under the padlock: the page's connection and certificate.
+  // The card under the padlock: what the site may use, the page's size, and
+  // its certificate.
+  const MAY_USE = {
+    camera: "Camera",
+    microphone: "Microphone",
+    "your screen": "Your screen",
+    "your location": "Your location",
+    notifications: "Notifications",
+    "the clipboard": "What you copied",
+    "MIDI devices": "MIDI devices",
+    "multiple downloads": "Several downloads",
+    "storage access": "Cookies on other sites",
+    "window management": "Window management",
+  };
+  const ANSWERS = { allowed: "Allowed", blocked: "Blocked", once: "Allowed this time" };
+  let certificateOpen = false;
   circle.siteInfo = (info) => {
+    if (!menu.classList.contains("open") || !menu.classList.contains("site")) certificateOpen = false;
     const cert = info.certificate;
     const date = (ms) => new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
     const who = (p) => [p?.name, p?.organization].filter((name, i, all) => name && all.indexOf(name) === i).map(circle.esc).join("<br>");
@@ -580,17 +597,37 @@
       : [];
     menu.className = "site";
     menu.innerHTML =
-      `<div class="head">${info.secure ? "Connection is secure" : "Connection isn’t secure"}</div>` +
+      `<div class="head">${circle.esc(circle.host(state?.nav.url || "") || "This page")}</div>` +
+      `<div class="connection">${info.secure ? "The connection is secure" : circle.isLocal(state?.nav.url) ? "Runs on this computer" : "The connection isn’t secure"}</div>` +
       (info.problem ? `<div class="problem">${circle.esc(info.problem)}</div>` : "") +
-      (cert ? "" : '<div class="problem">This page has no certificate</div>') +
-      `<dl>${rows.filter(([, value]) => value).map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join("")}</dl>` +
-      (cert && info.viewer ? "<hr><button data-certificate>Show certificate</button>" : "");
+      info.answers
+        .map((a, i) => `<div class="answer"><span class="grow">${a.app ? `Opens ${circle.esc(a.app)} links` : circle.esc(MAY_USE[a.name] || a.name)}<small>${ANSWERS[a.answer]}</small></span><button data-forget="${i}">Ask again</button></div>`)
+        .join("") +
+      `<div class="answer"><span class="grow">Page size</span><button data-size="-1" aria-label="Smaller">−</button><button data-size="0" title="Back to 100%" aria-label="Page size ${info.zoom}%, back to 100%">${info.zoom}%</button><button data-size="1" aria-label="Bigger">+</button></div>` +
+      (cert ? `<hr><button data-details aria-expanded="${certificateOpen}">Certificate</button>` : "") +
+      `<dl${certificateOpen ? "" : " hidden"}>${rows.filter(([, value]) => value).map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join("")}</dl>` +
+      (cert && info.viewer && certificateOpen ? "<button data-certificate>Show certificate</button>" : "");
     menu.classList.add("open");
     const r = $("url").getBoundingClientRect();
     menu.style.left = `${r.left}px`;
     menu.style.top = `${r.bottom + 4}px`;
     menu.onclick = (e) => {
       e.stopPropagation();
+      const refresh = () => circle.send({ cmd: "site_info", peek: isPeek });
+      const size = e.target.closest("[data-size]")?.dataset.size;
+      if (size) {
+        circle.action({ zoom: Number(size) });
+        return refresh();
+      }
+      const forget = info.answers[e.target.closest("[data-forget]")?.dataset.forget];
+      if (forget) {
+        circle.send({ cmd: "site_forget", key: forget.key, mask: forget.mask });
+        return refresh();
+      }
+      if (e.target.closest("[data-details]")) {
+        certificateOpen = !certificateOpen;
+        return circle.siteInfo(info);
+      }
       if (!e.target.closest("[data-certificate]")) return;
       hideMenu();
       circle.send({ cmd: "show_certificate" });
