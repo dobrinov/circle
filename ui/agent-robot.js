@@ -16,9 +16,9 @@
   const HAND = {
     robot: { tap: [0.22, 0.42], type: [0.24, 0.62] },
     pointer: { tap: [0.21, 0.25], type: [0.29, 0.18] },
-    blocky: { tap: [0.2, 0.35], type: [0.33, 0.47] },
-    dog: { tap: [0.21, 0.28], type: [0.3, 0.43] },
-    agent: { tap: [0.23, 0.4], type: [0.37, 0.53] },
+    blocky: { tap: [0.17, 0.34], type: [0.32, 0.49] },
+    dog: { tap: [0.21, 0.23], type: [0.22, 0.36] },
+    agent: { tap: [0.23, 0.35], type: [0.36, 0.49] },
   }["__HELPER__"];
   // The others stand on their feet.
   const floats = ["robot", "pointer"].includes("__HELPER__");

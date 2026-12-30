@@ -21,7 +21,7 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - A little robot shows what an AI agent is doing: it flies to what the agent
   clicks, types and reads, waves while it waits for you, and naps while paused.
   It moves out of your way and never takes a click. In Settings, pick a pointer,
-  a blocky character, a dog or a secret agent instead, or turn it off.
+  a blocky robot, a robot dog or a secret agent instead, or turn it off.
 
 ### Changed
 
