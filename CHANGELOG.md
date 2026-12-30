@@ -15,8 +15,7 @@ as you go; `cargo xtask release <version>` turns them into a release.
   view of the file as it is. You can turn it off in Settings.
 - Put an agent on hold (**Hold** in the sidebar, or the command bar) to do
   something yourself, for as long as you need. When you press Continue, it hears what
-  you did in its tabs, checks those pages and goes on from there. Before, it gave up
-  after half a minute.
+  you did in its tabs, checks those pages and goes on from there.
 - [Tweak](https://dobrinov.github.io/tools/tweak/) comes with Circle: point at
   anything on a page and ask Claude Code about it, or have it changed (⌥⇧C, or
   the puzzle button). It works together with the Tweak app, which also sees
@@ -25,7 +24,6 @@ as you go; `cargo xtask release <version>` turns them into a release.
   using, it waits until you're done, then hears what you did (not what you typed)
   and goes on from there, or leaves you the tab if you took it elsewhere.
 - Tabs an agent is using have an “AI” badge in the sidebar.
-- Pause and Continue for agents, in the sidebar.
 - Give an agent a task from a tab: press ⌘J (Ctrl+J elsewhere), or right-click
   the page, and say what you want done. Claude Code on your computer does it in
   that tab while the sidebar shows its steps, then its answer, which you can
