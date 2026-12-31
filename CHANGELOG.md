@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
 ### Highlights
 
 - **Bring your things.** Bookmarks, history and open tabs from Chrome, Arc, Firefox, Safari and more.
