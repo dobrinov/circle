@@ -153,7 +153,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "review_answer",
-        "Wait half a minute for what they say about them {review}",
+        "Wait half a minute for what they say or ask about them {review, replies?: [{comment, text}]}",
     ),
 ];
 
@@ -162,7 +162,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
 pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
     match command {
         "review" => return bring_review(args),
-        "review_answer" => return review_answer(&str_arg(args, "review")?),
+        "review_answer" => return review_answer(&str_arg(args, "review")?, &args["replies"]),
         _ => {}
     }
     let tab = match command {
@@ -219,14 +219,21 @@ fn bring_review(args: &Value) -> Result<Value, String> {
     Ok(json!({ "review": id }))
 }
 
-/// Waits a while for what the person says about them.
-fn review_answer(id: &str) -> Result<Value, String> {
+/// Waits a while for what the person says about them, after answering what
+/// they asked.
+fn review_answer(id: &str, replies: &Value) -> Result<Value, String> {
+    if replies.as_array().is_some_and(|r| !r.is_empty()) {
+        review::reply(id, replies)?;
+        let tab = id.to_owned();
+        call_on_ui(move || controller::agent_answers_question(&tab))?;
+    }
     let start = Instant::now();
     let mut beat = 0;
     loop {
         if let Some(answer) = review::answer(id)? {
             // The sidebar said that it was waiting.
-            let _ = call_on_ui(controller::review_ended);
+            let tab = id.to_owned();
+            let _ = call_on_ui(move || controller::review_heard(&tab));
             return Ok(answer);
         }
         let tab = id.to_owned();

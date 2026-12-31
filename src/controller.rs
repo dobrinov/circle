@@ -5814,9 +5814,25 @@ pub fn agent_brings_review(id: &str) {
     });
 }
 
-/// The person answered a review.
-pub fn review_ended() {
-    with_controller(|c| c.changed());
+/// The agent has the person's answer to a review, or a question about it.
+pub fn review_heard(id: &str) {
+    with_controller(|c| {
+        if c.review_tab(id).is_some() {
+            c.show_review(id, false);
+        }
+        c.changed();
+    });
+}
+
+/// The agent answered what the person asked in a review.
+pub fn agent_answers_question(id: &str) {
+    with_controller(|c| {
+        let Some(tab) = c.review_tab(id) else { return };
+        c.show_review(id, false);
+        if !c.shown_tabs().contains(&tab) {
+            c.toast("The agent answered your question in the review".into());
+        }
+    });
 }
 
 /// Whether a review is still in a tab.

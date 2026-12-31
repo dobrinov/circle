@@ -19,6 +19,8 @@ static REVIEWS: Mutex<Vec<Review>> = Mutex::new(Vec::new());
 const MOST: usize = 20;
 /// Without a question for this long, the agent isn't waiting any more.
 const LISTENS: Duration = Duration::from_secs(8);
+/// It doesn't ask either while it finds the answer to a question.
+const ANSWERS: Duration = Duration::from_secs(180);
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -57,6 +59,8 @@ struct Message {
     text: String,
     /// The agent has heard it, so it can't be changed any more.
     sent: bool,
+    /// A question that doesn't wait for the end of the review, until it's answered.
+    asks: bool,
 }
 
 /// A comment, with what was said about it since.
@@ -102,10 +106,15 @@ pub enum Ask {
         #[serde(default)]
         code: String,
         text: String,
+        /// The agent should answer right away.
+        #[serde(default)]
+        now: bool,
     },
     Reply {
         thread: u32,
         text: String,
+        #[serde(default)]
+        now: bool,
     },
     /// Changes the last message of a thread; an empty text takes it back.
     Edit {
@@ -130,6 +139,30 @@ pub enum Ask {
     },
 }
 
+impl Thread {
+    /// Where it is and what was said, as far as the agent may know.
+    fn for_agent(&self) -> Value {
+        let mut comment = json!({ "comment": self.id, "file": self.file });
+        if let Some((first, last)) = self.lines {
+            comment["line"] = json!(first);
+            if last != first {
+                comment["last_line"] = json!(last);
+            }
+            if self.side == Side::Old {
+                comment["removed_code"] = json!(true);
+            }
+            comment["code"] = json!(self.code);
+        }
+        let said = |m: &&Message| format!("{}: {}", if m.agent { "you" } else { "user" }, m.text);
+        let heard: Vec<&Message> = self.messages.iter().filter(|m| m.sent).collect();
+        match heard.as_slice() {
+            [only] => comment["text"] = json!(only.text),
+            all => comment["thread"] = all.iter().map(said).collect(),
+        }
+        comment
+    }
+}
+
 impl Review {
     /// For the page, which has the patch of the round `has` already.
     fn json(&self, has: u32) -> Value {
@@ -152,6 +185,57 @@ impl Review {
         self.asked.is_some_and(|t| t.elapsed() < LISTENS)
     }
 
+    /// It went to find the answer to a question, and will be back.
+    fn answering(&self) -> bool {
+        let mut said = self.threads.iter().flat_map(|t| &t.messages);
+        self.asked.is_some_and(|t| t.elapsed() < ANSWERS) && said.any(|m| m.asks && m.sent)
+    }
+
+    /// The agent's `replies` to comments and questions.
+    fn hear(&mut self, replies: &Value) -> Result<(), String> {
+        for reply in replies.as_array().into_iter().flatten() {
+            let (Some(thread), Some(text)) = (reply["comment"].as_u64(), reply["text"].as_str())
+            else {
+                return Err("each of `replies` needs `comment` (its number) and `text`".into());
+            };
+            let thread = self.thread(thread as u32)?;
+            // What it hasn't heard yet, it hasn't answered.
+            for message in thread.messages.iter_mut().filter(|m| m.sent) {
+                message.asks = false;
+            }
+            thread.messages.push(Message {
+                agent: true,
+                text: text.trim().to_owned(),
+                sent: true,
+                asks: false,
+            });
+        }
+        Ok(())
+    }
+
+    /// Questions without an answer. They come again until there is one, as the
+    /// agent may have been interrupted.
+    fn questions(&mut self) -> Option<Value> {
+        let mut questions = Vec::new();
+        for thread in &mut self.threads {
+            if thread.resolved || !thread.messages.iter().any(|m| m.asks) {
+                continue;
+            }
+            for message in thread.messages.iter_mut().filter(|m| m.asks) {
+                message.sent = true;
+            }
+            questions.push(thread.for_agent());
+        }
+        (!questions.is_empty()).then(|| {
+            json!({
+                "review": self.id,
+                "state": "question",
+                "questions": questions,
+                "next": "The user is still reviewing and wants to know this first. Don't change anything for it. Call review_feedback with this `review` and, in `replies`, your answer to each question: they read it next to the code, and you go on waiting for their verdict.",
+            })
+        })
+    }
+
     fn thread(&mut self, id: u32) -> Result<&mut Thread, String> {
         self.threads
             .iter_mut()
@@ -160,10 +244,11 @@ impl Review {
     }
 
     fn ask(&mut self, ask: Ask) -> Result<(), String> {
-        let mine = |text: String| Message {
+        let mine = |text: String, asks: bool| Message {
             agent: false,
             text: text.trim().to_owned(),
             sent: false,
+            asks,
         };
         match ask {
             Ask::Comment {
@@ -172,6 +257,7 @@ impl Review {
                 lines,
                 code,
                 text,
+                now,
             } => {
                 if text.trim().is_empty() {
                     return Err("nothing written".into());
@@ -183,17 +269,17 @@ impl Review {
                     side,
                     lines,
                     code,
-                    messages: vec![mine(text)],
+                    messages: vec![mine(text, now)],
                     resolved: false,
                     round: self.round,
                 });
             }
-            Ask::Reply { thread, text } => {
+            Ask::Reply { thread, text, now } => {
                 if text.trim().is_empty() {
                     return Err("nothing written".into());
                 }
                 let thread = self.thread(thread)?;
-                thread.messages.push(mine(text));
+                thread.messages.push(mine(text, now));
                 thread.resolved = false;
             }
             Ask::Edit { thread: id, text } => {
@@ -204,7 +290,7 @@ impl Review {
                     thread.messages.pop();
                     self.threads.retain(|t| !t.messages.is_empty());
                 } else {
-                    *last = mine(text);
+                    *last = mine(text, last.asks);
                 }
             }
             Ask::Resolve { thread, on } => self.thread(thread)?.resolved = on,
@@ -230,30 +316,16 @@ impl Review {
         }
         let mut comments = Vec::new();
         for thread in &mut self.threads {
-            if thread.resolved || !thread.messages.iter().any(|m| !m.agent && !m.sent) {
+            // A question without an answer goes along.
+            let open = |m: &Message| !m.agent && (!m.sent || m.asks);
+            if thread.resolved || !thread.messages.iter().any(open) {
                 continue;
             }
-            let mut comment = json!({ "comment": thread.id, "file": thread.file });
-            if let Some((first, last)) = thread.lines {
-                comment["line"] = json!(first);
-                if last != first {
-                    comment["last_line"] = json!(last);
-                }
-                if thread.side == Side::Old {
-                    comment["removed_code"] = json!(true);
-                }
-                comment["code"] = json!(thread.code);
-            }
-            let said =
-                |m: &Message| format!("{}: {}", if m.agent { "you" } else { "user" }, m.text);
-            match thread.messages.as_slice() {
-                [only] => comment["text"] = json!(only.text),
-                all => comment["thread"] = all.iter().map(said).collect(),
-            }
-            comments.push(comment);
             for message in &mut thread.messages {
                 message.sent = true;
+                message.asks = false;
             }
+            comments.push(thread.for_agent());
         }
         if verdict == Verdict::ChangesRequested && comments.is_empty() && note.is_empty() {
             return Err("nothing to send".into());
@@ -306,18 +378,7 @@ pub fn bring(args: &Value) -> Result<String, String> {
     let id = text("review", 40);
     if !id.is_empty() {
         let review = find(&mut reviews, &id)?;
-        for reply in args["replies"].as_array().into_iter().flatten() {
-            let (Some(thread), Some(text)) = (reply["comment"].as_u64(), reply["text"].as_str())
-            else {
-                return Err("each of `replies` needs `comment` (its number) and `text`".into());
-            };
-            let thread = review.thread(thread as u32)?;
-            thread.messages.push(Message {
-                agent: true,
-                text: text.trim().to_owned(),
-                sent: true,
-            });
-        }
+        review.hear(&args["replies"])?;
         // A file that changed has to be looked at again.
         let (before, now) = (by_file(&review.patch), by_file(patch));
         review.viewed.retain(|file| {
@@ -390,13 +451,22 @@ fn by_file(patch: &str) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// What the person said in this round, for the agent, which is waiting for it.
+/// The agent answers questions while the person goes on reviewing.
+pub fn reply(id: &str, replies: &Value) -> Result<(), String> {
+    find(&mut REVIEWS.lock().unwrap(), id)?.hear(replies)
+}
+
+/// What the person said in this round, or asks meanwhile, for the agent, which
+/// is waiting for it.
 pub fn answer(id: &str) -> Result<Option<Value>, String> {
     let mut reviews = REVIEWS.lock().unwrap();
     let review = find(&mut reviews, id)?;
     review.asked = Some(Instant::now());
     review.heard = review.answer.is_some();
-    Ok(review.answer.clone())
+    match &review.answer {
+        Some(answer) => Ok(Some(answer.clone())),
+        None => Ok(review.questions()),
+    }
 }
 
 /// The person's own filters for the page, from its last `POST`.
@@ -439,7 +509,7 @@ pub fn pending() -> Option<Pending> {
     let review = reviews
         .iter()
         .rev()
-        .find(|r| r.verdict.is_none() && r.listening())?;
+        .find(|r| r.verdict.is_none() && (r.listening() || r.answering()))?;
     Some(Pending {
         id: review.id.clone(),
         title: review.title.clone(),
@@ -502,6 +572,54 @@ mod tests {
             said["comments"][0]["thread"],
             json!(["user: why?", "you: because", "user: fine"])
         );
+    }
+
+    #[test]
+    fn answers_questions_meanwhile() {
+        let id = bring(&json!({ "patch": PATCH })).unwrap();
+        let comment = |text: &str, now: bool| json!({ "do": "comment", "file": "a.rs", "side": "new", "lines": [1, 1], "code": "two", "text": text, "now": now });
+        ask(&id, comment("rename it", false)).unwrap();
+        assert_eq!(answer(&id), Ok(None), "a comment waits for the end");
+        ask(&id, comment("whi?", true)).unwrap();
+        ask(&id, json!({ "do": "edit", "thread": 2, "text": "why?" })).unwrap();
+        let asked = answer(&id).unwrap().unwrap();
+        assert_eq!(asked["state"], "question");
+        assert_eq!(
+            asked["questions"],
+            json!([{ "comment": 2, "file": "a.rs", "line": 1, "code": "two", "text": "why?" }])
+        );
+        assert_eq!(answer(&id).unwrap().unwrap(), asked, "until it's answered");
+
+        // Asked while the agent was answering the first one.
+        ask(
+            &id,
+            json!({ "do": "reply", "thread": 2, "text": "since when?", "now": true }),
+        )
+        .unwrap();
+        reply(&id, &json!([{ "comment": 2, "text": "because" }])).unwrap();
+        let asked = answer(&id).unwrap().unwrap();
+        assert_eq!(
+            asked["questions"][0]["thread"],
+            json!(["user: why?", "user: since when?", "you: because"])
+        );
+        reply(&id, &json!([{ "comment": 2, "text": "always" }])).unwrap();
+        assert_eq!(answer(&id), Ok(None));
+        assert_eq!(page(&id, None, 1).unwrap()["round"], 1);
+
+        // One without an answer goes along at the end; an answered one doesn't.
+        ask(&id, comment("and this?", true)).unwrap();
+        answer(&id).unwrap().unwrap();
+        ask(&id, json!({ "do": "send", "verdict": "changes_requested" })).unwrap();
+        let said = answer(&id).unwrap().unwrap();
+        assert_eq!(said["state"], "answered");
+        let numbers: Vec<_> = said["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| &c["comment"])
+            .collect();
+        assert_eq!(numbers, [1, 3]);
+        assert!(reply(&id, &json!([{ "comment": 9, "text": "x" }])).is_err());
     }
 
     #[test]

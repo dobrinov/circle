@@ -569,13 +569,18 @@ doc/
 
   const span = (lines) => (lines[0] === lines[1] ? `line ${lines[0]}` : `lines ${lines[0]}–${lines[1]}`);
   const rich = (text) => esc(text).replace(/`([^`\n]+)`/g, "<code>$1</code>");
-  const waiting = (t) => !t.resolved && t.messages.some((m) => !m.agent && !m.sent);
+  const waiting = (t) => !t.resolved && t.messages.some((m) => !m.agent && (!m.sent || m.asks));
 
   const editor = (d) => `<div class="thread" data-draft="${d.key}">
       ${d.kind === "new" && d.lines ? `<div class="where">On ${d.side === "old" ? "removed " : ""}${span(d.lines)}</div>` : ""}
       <textarea placeholder="${d.kind === "reply" ? "Reply" : "What should change, or what isn't clear?"}" aria-label="Comment">${esc(d.text)}</textarea>
-      <div class="row"><span class="grow"></span><button class="button" data-do="cancel">Cancel</button><button class="button primary" data-do="save" title="⌘↩"${d.text.trim() ? "" : " disabled"}>${d.kind === "edit" ? "Save" : d.kind === "reply" ? "Reply" : "Add comment"}</button></div>
+      <div class="row"><span class="grow"></span><button class="button" data-do="cancel">Cancel</button>${d.kind === "edit" || state.verdict ? "" : `<button class="button" data-do="ask" title="The agent answers here while you go on reviewing (⇧⌘↩)"${d.text.trim() ? "" : " disabled"}>Ask now</button>`}<button class="button primary" data-do="save" title="⌘↩"${d.text.trim() ? "" : " disabled"}>${d.kind === "edit" ? "Save" : d.kind === "reply" ? "Reply" : "Add comment"}</button></div>
     </div>`;
+
+  const status = (m) =>
+    m.agent ? ""
+    : m.asks ? ` <small>· ${m.sent ? "the agent is on it" : state.listening ? "asking" : "the agent isn't waiting now, tell it that you have a question"}</small>`
+    : m.sent ? "" : " <small>· not sent yet</small>";
 
   function thread(t, lost) {
     const draft = drafts.find((d) => d.thread === t.id);
@@ -583,7 +588,7 @@ doc/
     const last = t.messages.at(-1);
     const mine = !last.agent && !last.sent;
     const says = t.messages
-      .map((m, i) => (draft?.kind === "edit" && i === t.messages.length - 1 ? "" : `<div class="says"><b>${m.agent ? "Agent" : "You"}${m.agent || m.sent ? "" : " <small>· not sent yet</small>"}</b><div>${rich(m.text)}</div></div>`))
+      .map((m, i) => (draft?.kind === "edit" && i === t.messages.length - 1 ? "" : `<div class="says"><b>${m.agent ? "Agent" : "You"}${status(m)}</b><div>${rich(m.text)}</div></div>`))
       .join("");
     const links = draft ? "" : `<div class="links">${mine ? '<button class="quiet" data-do="edit">Edit</button><button class="quiet" data-do="delete">Delete</button>' : '<button class="quiet" data-do="reply">Reply</button>'}${t.messages.some((m) => m.sent) ? '<button class="quiet" data-do="resolve">Resolve</button>' : ""}</div>`;
     return `<div class="thread" data-thread="${t.id}">${lost && t.lines ? `<div class="where">${state.round > t.round ? "This code has changed since. It was" : "On"} ${span(t.lines)}:</div><pre>${esc(t.code)}</pre>` : ""}${says}${links}</div>${draft ? editor(draft) : ""}`;
@@ -772,9 +777,11 @@ doc/
 
   async function refresh() {
     try {
-      const talks = JSON.stringify(state?.threads);
+      // Whether the agent listens shows on questions it hasn't heard.
+      const talk = () => JSON.stringify([state?.threads, state?.threads.some((t) => t.messages.some((m) => m.asks && !m.sent)) && state.listening]);
+      const talks = talk();
       const fresh = take(await call());
-      if (fresh || JSON.stringify(state.threads) !== talks) draw();
+      if (fresh || talk() !== talks) draw();
       else drawTop();
     } catch {
       finish(null);
@@ -813,13 +820,14 @@ doc/
     box?.scrollIntoView({ block: "nearest" });
   }
 
-  async function save(d) {
+  /// `now` has the agent answer it while the review goes on.
+  async function save(d, now = false) {
     if (!d.text.trim() || d.saving) return !d.saving;
     d.saving = true;
     const what =
       d.kind === "edit" ? { do: "edit", thread: d.thread, text: d.text }
-      : d.kind === "reply" ? { do: "reply", thread: d.thread, text: d.text }
-      : { do: "comment", file: d.file, side: d.side, lines: d.lines, code: d.code, text: d.text };
+      : d.kind === "reply" ? { do: "reply", thread: d.thread, text: d.text, now }
+      : { do: "comment", file: d.file, side: d.side, lines: d.lines, code: d.code, text: d.text, now };
     if (d.kind === "new" && d.round !== round) {
       // Written about the version before: where that code is now.
       const file = files.find((f) => f.path === d.file);
@@ -885,6 +893,7 @@ doc/
       case "file-comment": write({ kind: "new", file: file.path, side: "new", lines: null, code: "" }); break;
       case "cancel": drop(draft); break;
       case "save": save(draft); break;
+      case "ask": save(draft, true); break;
       case "reply": write({ kind: "reply", thread: t.id, file: t.file }); break;
       case "edit": write({ kind: "edit", thread: t.id, file: t.file, text: t.messages.at(-1).text }); break;
       case "delete": ask({ do: "edit", thread: t.id, text: "" }, t.file); break;
@@ -903,7 +912,7 @@ doc/
     if (box) {
       const d = drafts.find((x) => x.key === +box.dataset.draft);
       d.text = e.target.value;
-      box.querySelector('[data-do="save"]').disabled = !d.text.trim();
+      for (const b of box.querySelectorAll('[data-do="save"], [data-do="ask"]')) b.disabled = !d.text.trim();
     }
     if (e.target.id === "f-name" || e.target.id === "f-patterns") {
       editing = { ...editing, name: $("f-name").value, patterns: $("f-patterns").value };
@@ -918,7 +927,7 @@ doc/
     const box = e.target.closest?.("[data-draft]");
     if (box) {
       const d = drafts.find((x) => x.key === +box.dataset.draft);
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(d); }
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(d, e.shiftKey && d.kind !== "edit" && !state.verdict); }
       // Only what is empty goes away by itself.
       if (e.key === "Escape" && (!d.text.trim() || d.kind === "edit")) { e.preventDefault(); drop(d); }
       return;

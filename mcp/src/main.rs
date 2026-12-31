@@ -50,6 +50,15 @@ fn tools() -> Value {
         "selector": { "type": "string", "description": "CSS selector, if there is no ref." },
         "tab": tab,
     });
+    let replies = json!({
+        "type": "array",
+        "description": "With `review`: what you did about each comment, or your answer. One or two sentences.",
+        "items": {
+            "type": "object",
+            "properties": { "comment": { "type": "integer" }, "text": { "type": "string" } },
+            "required": ["comment", "text"],
+        },
+    });
     let mut type_props = target.clone();
     type_props["text"] = json!({ "type": "string", "description": "Text to type." });
     type_props["clear"] =
@@ -187,7 +196,7 @@ fn tools() -> Value {
         ),
         tool(
             "review",
-            "Show the user code changes in Circle, where they comment on lines, and wait for what they say. Use it when they ask to see, review or approve your changes. Takes everything changed in the git repository since the last commit, new files included. Returns their verdict (approved or changes_requested) and comments. After changes_requested, take care of the comments and call it again with `review` and `replies`: the user sees the new version in the same tab.",
+            "Show the user code changes in Circle, where they comment on lines, and wait for what they say. Use it when they ask to see, review or approve your changes. Takes everything changed in the git repository since the last commit, new files included. Returns their verdict (approved or changes_requested) and comments, or, with state `question`, what they want to know before they go on: answer with circle_review_feedback. After changes_requested, take care of the comments and call it again with `review` and `replies`: the user sees the new version in the same tab.",
             json!({
                 "title": { "type": "string", "description": "What the changes are about, in a few words." },
                 "note": { "type": "string", "description": "What the user should know before reading: what you did and why, what you're unsure of. Plain text, short." },
@@ -196,23 +205,15 @@ fn tools() -> Value {
                 "paths": { "type": "array", "items": { "type": "string" }, "description": "Only these files or folders, relative to the top of the repository." },
                 "patch": { "type": "string", "description": "The changes as a unified diff, if they aren't in a git repository." },
                 "review": { "type": "string", "description": "The review this goes on with, from the earlier result." },
-                "replies": {
-                    "type": "array",
-                    "description": "With `review`: what you did about each comment, or your answer. One or two sentences.",
-                    "items": {
-                        "type": "object",
-                        "properties": { "comment": { "type": "integer" }, "text": { "type": "string" } },
-                        "required": ["comment", "text"],
-                    },
-                },
+                "replies": replies,
             }),
             &[],
             false
         ),
         tool(
             "review_feedback",
-            "Wait on for what the user says in a review, after circle_review said they are still at it.",
-            json!({ "review": { "type": "string" } }),
+            "Wait on for what the user says in a review, after circle_review said they are still at it or have a question. Answer questions in `replies`: the user reads them next to the code and goes on reviewing.",
+            json!({ "review": { "type": "string" }, "replies": replies }),
             &["review"],
             true
         ),
@@ -348,9 +349,15 @@ fn review(command: &str, args: &Value) -> Result<Value, String> {
     } else {
         args["review"].clone()
     };
+    let mut ask = json!({ "review": review });
+    if command == "review_feedback" {
+        ask["replies"] = args["replies"].clone();
+    }
     loop {
         // Each takes about half a minute.
-        let answer = call_circle("review_answer", &json!({ "review": review }))?;
+        let answer = call_circle("review_answer", &ask)?;
+        // Said once.
+        ask["replies"] = Value::Null;
         if answer["state"] != "waiting" || !PATIENT.load(Ordering::Relaxed) {
             return Ok(answer);
         }

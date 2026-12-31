@@ -7,6 +7,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Added
+
+- Ask about something in the middle of a code review: write it on a line and press
+  **Ask now**. The agent answers right there, and you go on reviewing.
+
 ### Fixed
 
 - Signing in with Google, Apple or anything else that opens its own window works again.
