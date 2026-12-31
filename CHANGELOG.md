@@ -16,6 +16,9 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Added
 
+- When a page doesn't open or stops working, Circle says why in plain words. A mistyped
+  address gets a button to the site you probably meant, from your own history, and a
+  page that failed because you were offline opens when you're back.
 - Undo for clearing today's tabs and for deleting a space or a folder, in the sidebar
   for a few seconds and in the command bar after that. Pages load again when you open them.
 - Allow a site to use something only this time: until you close its tab or leave the site.
@@ -37,6 +40,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - In a review, Approve and Ask for changes are right at the top. Tick what to show, or
   press Only for one kind of files. Filters without files in the review stay out of the
   way; change them all under Edit filters.
+- The page you see with no tab open offers the tabs you closed last.
+- Fap mode starts with what it forgets and what others may still see.
 - Find in page opens over the page it searches in split view.
 - The sidebar shows one notice at a time, the one that needs you first, with the
   others one click away.
@@ -56,6 +61,7 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - History, code reviews and bug reports use your space's color.
 - On macOS, the command bar and the sidebar over the page now stay out of screen
   recordings and screen sharing in fap mode, like the rest of the window.
+- Addresses that don't exist are no longer suggested from your history.
 - Links in "What's new" showed as raw text.
 
 ## [0.7.0] - 2026-12-30

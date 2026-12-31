@@ -347,6 +347,32 @@ fn best_of(visits: &[Visit], query: &str, now: u64, limit: usize) -> Vec<Hit> {
         .collect()
 }
 
+/// The sites visited, by name, the most visited first.
+pub fn hosts() -> Vec<String> {
+    let store = store();
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for visit in &store.visits {
+        if let Some(host) = url::Url::parse(&visit.url).ok().and_then(|u| {
+            u.host_str()
+                .filter(|_| u.scheme().starts_with("http"))
+                .map(str::to_owned)
+        }) {
+            *counts.entry(host).or_default() += 1;
+        }
+    }
+    let mut hosts: Vec<_> = counts.into_iter().collect();
+    hosts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    hosts.into_iter().map(|(host, _)| host).collect()
+}
+
+/// Takes out a visit just made to an address that turned out not to exist.
+pub fn forget_failed(url: &str, now: u64) {
+    let mut store = store();
+    let before = store.visits.len();
+    store.visits.retain(|v| v.url != url || v.at + 60 < now);
+    store.dirty |= store.visits.len() != before;
+}
+
 pub fn delete(url: &str, at: u64) {
     let mut store = store();
     let before = store.visits.len();

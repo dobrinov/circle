@@ -1,6 +1,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   let mac = navigator.platform.startsWith("Mac");
+  let state = null;
 
   const GREETINGS = {
     night: ["Still up?", "Hello, night owl", "Burning the midnight oil", "The quiet hours"],
@@ -8,73 +9,72 @@
     afternoon: ["Good afternoon", "Hey there", "Afternoon!", "Hello again", "Keep it rolling"],
     evening: ["Good evening", "Evening!", "Winding down?", "Hello, evening", "Golden hour"],
   };
-  const MOTIVATION = [
-    "Small steps, every day.",
-    "Stay curious.",
-    "One tab at a time.",
-    "Done is better than perfect.",
-    "Focus on what matters.",
-    "Less noise, more signal.",
-    "Make it simple, then make it great.",
-    "Go make something you're proud of.",
-    "Today is a good day to learn something.",
-    "You've got this.",
-    "Curiosity is a superpower.",
-    "Start where you are.",
-    "Progress, not perfection.",
-    "Ship it.",
-    "Deep work beats busy work.",
-    "Ask better questions.",
-  ];
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
-  let picked = null;
-
-  // A new greeting and line each time the splash appears, not on
-  // every state update.
-  function choose() {
+  // A new greeting each time the page appears, not on every update.
+  function greet() {
     const h = new Date().getHours();
-    const part = h < 5 ? "night" : h < 12 ? "morning" : h < 18 ? "afternoon" : h < 23 ? "evening" : "night";
-    picked = { greeting: pick(GREETINGS[part]), lead: pick(MOTIVATION) };
-  }
-
-  function greet(isPrivate) {
-    if (!picked) choose();
-    $("greeting").textContent = isPrivate ? "Fap mode" : picked.greeting;
-    $("lead").textContent = isPrivate ? "Nobody's watching. Nothing is saved." : picked.lead;
+    $("greeting").textContent = pick(GREETINGS[h < 5 ? "night" : h < 12 ? "morning" : h < 18 ? "afternoon" : h < 23 ? "evening" : "night"]);
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      choose();
-      greet(document.body.classList.contains("private"));
-    }
+    if (document.visibilityState !== "visible") return;
+    greet();
+    if (state) drawRecent();
   });
-
-  let isPrivate = false;
 
   function keys() {
     const mod = mac ? "⌘" : "Ctrl";
-    $("keys").innerHTML = `<kbd>${mod}</kbd><kbd>K</kbd>`;
-    const hint = (combo, label) => `<span>${combo.map((k) => `<kbd>${k}</kbd>`).join("")} ${label}</span>`;
-    // Shortcuts people use every day; fap mode only shows inside it.
-    const shift = (key) => (mac ? ["⇧", mod, key] : [mod, "Shift", key]);
-    $("hints").innerHTML = (isPrivate
-      ? [hint([mod, "T"], "New tab"), hint(shift("."), "End fap mode instantly")]
-      : [hint([mod, "T"], "New tab"), hint([mod, "L"], "Edit address"), hint(shift("T"), "Reopen closed tab")]
-    ).join("");
+    const kbd = (list) => list.map((k) => `<kbd>${k}</kbd>`).join("");
+    $("keys").innerHTML = kbd([mod, "K"]);
+    $("end-keys").innerHTML = kbd(mac ? ["⇧", mod, "."] : [mod, "Shift", "."]);
   }
 
-  circle.render = (state) => {
+  function ago(seconds) {
+    const minutes = Math.floor((Date.now() / 1000 - seconds) / 60);
+    if (minutes < 1) return "Closed just now";
+    if (minutes < 60) return `Closed ${minutes} min ago`;
+    const day = (t) => new Date(t).setHours(0, 0, 0, 0);
+    const days = Math.round((day(Date.now()) - day(seconds * 1000)) / 86400000);
+    if (days < 1) return "Closed today";
+    return days === 1 ? "Closed yesterday" : `Closed ${days} days ago`;
+  }
+
+  // The tabs closed last, then what is pinned here.
+  function drawRecent() {
+    const space = state.spaces[state.active_space];
+    const pinned = [...space.pinned, ...space.folders.flatMap((f) => f.tabs)];
+    const open = new Set([...space.tabs, ...pinned, ...state.favorites].map((t) => t.url));
+    const seen = new Set();
+    const closed = (state.archive || []).filter((a) => /^https?:/.test(a.url) && !open.has(a.url) && !seen.has(a.url) && seen.add(a.url));
+    const cards = [
+      ...closed.map((a) => ({ tab: a, how: `data-reopen="${circle.esc(a.url)}"`, note: ago(a.closed_at) })),
+      ...pinned.map((t) => ({ tab: t, how: `data-go="${t.id}"`, note: "Pinned" })),
+    ].slice(0, 3);
+    $("recent").hidden = !cards.length;
+    circle.html(
+      $("recent").querySelector(".cards"),
+      cards.map(({ tab, how, note }) => `<button ${how} title="${circle.esc(`${circle.title(tab)}\n${tab.url}`)}">${circle.icon(tab, 24)}<b>${circle.esc(circle.title(tab))}</b><small>${note}</small></button>`).join(""),
+    );
+  }
+
+  circle.render = (next) => {
+    state = next;
     mac = state.platform === "macos";
     const space = state.spaces[state.active_space];
     circle.setHue(space.private ? 268 : space.hue);
-    isPrivate = !!space.private;
-    document.body.classList.toggle("private", isPrivate);
-    greet(!!space.private);
+    document.body.classList.toggle("private", !!space.private);
     keys();
+    if (!space.private) drawRecent();
   };
 
   $("spotlight").addEventListener("click", () => circle.action({ open_palette: "spotlight" }));
-  greet(false);
+  $("end").addEventListener("click", () => circle.action("end_private"));
+  $("recent").addEventListener("click", (event) => {
+    const card = event.target.closest("button");
+    if (!card) return;
+    if (card.dataset.reopen) circle.send({ cmd: "reopen", url: card.dataset.reopen });
+    else circle.send({ cmd: "activate", id: Number(card.dataset.go) });
+  });
+  greet();
   keys();
   circle.send({ cmd: "ready", from: "start" });
 })();

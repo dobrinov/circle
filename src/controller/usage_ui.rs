@@ -24,7 +24,9 @@ impl Controller {
     pub(super) fn pane(&self, id: TabId) -> Option<&BrowserView> {
         match self.guards.get(&id) {
             Some(guard) => Some(&guard.view),
-            None => self.live.get(&id).map(|live| &live.view),
+            None => self
+                .trouble_view(id)
+                .or_else(|| self.live.get(&id).map(|live| &live.view)),
         }
     }
 

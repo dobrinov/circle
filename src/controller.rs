@@ -410,6 +410,20 @@ pub enum UiCmd {
     ClearUsage,
     /// The page covering an off-limits site: it loaded, wants a short break,
     /// or closes the tab.
+    /// The page that says why a tab's page didn't open is there.
+    TroubleReady {
+        tab: TabId,
+    },
+    TroubleRetry {
+        tab: TabId,
+    },
+    /// Go to the address suggested there.
+    TroubleMeant {
+        tab: TabId,
+    },
+    TroubleSearch {
+        tab: TabId,
+    },
     GuardReady {
         tab: TabId,
     },
@@ -834,6 +848,11 @@ pub enum Cmd {
     NetworkCdp(TabId, Vec<String>),
     /// A docked DevTools front-end finished loading.
     DevToolsLoaded(TabId),
+    /// A tab's page didn't open, or crashed: Chromium's name for why, and the
+    /// address.
+    PageFailed(TabId, String, String),
+    /// A page (not an error) replaced what the tab showed.
+    PageArrived(TabId),
     /// A tab's page finished loading (main frame).
     PageLoaded(TabId),
     /// Whether a tab shows a file in the viewer.
@@ -1215,6 +1234,8 @@ pub struct Controller {
     start: BrowserView,
     /// Pages covering tabs whose site is off limits right now.
     guards: HashMap<TabId, usage_ui::Guard>,
+    /// Tabs whose page didn't open or crashed.
+    troubles: HashMap<TabId, trouble_ui::Trouble>,
     usage_last: std::time::Instant,
     usage_ticks: u32,
     /// The tab found playing something while nobody touched the computer.
@@ -1602,6 +1623,7 @@ impl Controller {
             start,
             start_ready: false,
             guards: HashMap::new(),
+            troubles: HashMap::new(),
             usage_last: std::time::Instant::now(),
             usage_ticks: 0,
             usage_playing: None,
@@ -2054,6 +2076,8 @@ impl Controller {
                     self.close_extension_popup();
                 }
             }
+            Cmd::PageFailed(tab, code, url) => self.page_failed(tab, code, url),
+            Cmd::PageArrived(tab) => self.page_arrived(tab),
             Cmd::PageLoaded(tab) => {
                 self.inject_password_helper(tab);
                 self.watch_company(tab);
@@ -2423,6 +2447,10 @@ impl Controller {
                 crate::usage::clear(0);
                 crate::usage::save();
             }
+            UiCmd::TroubleReady { tab } => self.trouble_ready(tab),
+            UiCmd::TroubleRetry { tab } => self.trouble_retry(tab),
+            UiCmd::TroubleMeant { tab } => self.trouble_meant(tab),
+            UiCmd::TroubleSearch { tab } => self.trouble_search(tab),
             UiCmd::GuardReady { tab } => self.guard_ready(tab),
             UiCmd::GuardBreak { tab } => self.guard_break(tab),
             UiCmd::GuardClose { tab } => self.ask_to_close(tab),
@@ -3340,6 +3368,7 @@ impl Controller {
 
     fn destroy_live(&mut self, id: TabId) {
         self.drop_guard(id);
+        self.drop_trouble(id);
         self.company_tab_closed(id);
         self.automated.remove(&id);
         self.ext_tab_ids.remove(&id);
@@ -3401,17 +3430,19 @@ impl Controller {
         }
         self.end_backstage(&shown);
         self.sync_guards();
+        self.make_troubles(&shown);
         self.layout_pages();
         self.make_split_grip();
         self.make_split_heads();
         for (id, live) in &self.live {
-            let covered = self.guards.contains_key(id);
+            let covered = self.guards.contains_key(id) || self.trouble_view(*id).is_some();
             live.view
                 .set_visible((shown.contains(id) && !covered) as c_int);
         }
         for guard in self.guards.values() {
             guard.view.set_visible(1);
         }
+        self.show_troubles(&shown);
         // The panel lays pages out in child order, which is the order they
         // were opened in: put the left (or top) one first.
         if let Some((first, second)) = self.split {
@@ -4958,7 +4989,7 @@ impl Controller {
         let shots: Vec<(TabId, Rect)> = self
             .shown_tabs()
             .into_iter()
-            .filter(|id| !self.guards.contains_key(id))
+            .filter(|id| !self.guards.contains_key(id) && !self.troubles.contains_key(id))
             .filter_map(|id| {
                 let b = self.live.get(&id)?.view.bounds();
                 let rect = Rect {
@@ -5253,6 +5284,7 @@ impl Controller {
         self.push_ask();
         self.place_ask();
         self.push_split_heads();
+        self.push_troubles();
     }
 
     fn tab_json(&self, tab: &crate::model::Tab) -> Value {
@@ -5686,6 +5718,7 @@ mod network_ui;
 mod passwords_ui;
 mod split_ui;
 mod task_ui;
+mod trouble_ui;
 mod usage_ui;
 mod viewer_ui;
 pub use agent_ui::{

@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>This page didn't open</title>
+    <link rel="stylesheet" href="common.css" />
+    <style>
+      html, body { background: var(--panel); color: var(--panel-fg); }
+      body { display: grid; place-items: center; overflow: auto; font-size: 15px; line-height: 1.5; }
+      main { width: 100%; max-width: 560px; padding: 32px; }
+      main > svg { display: block; width: 40px; height: 40px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+      h1 { margin: 16px 0 0; font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 700; overflow-wrap: anywhere; text-wrap: balance; }
+      p { margin: 8px 0 0; color: var(--panel-muted); font-size: 16px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+      .actions button { max-width: 100%; min-height: 40px; padding: 8px 16px; border-radius: 10px; background: var(--panel-select); font-weight: 600; overflow-wrap: anywhere; }
+      .actions button.primary { background: var(--panel-fg); color: var(--panel); }
+      .actions button:disabled { opacity: 0.55; }
+      button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      details { margin-top: 26px; color: var(--panel-muted); font-size: 13px; }
+      code { display: block; white-space: pre-line; margin-top: 6px; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: text; cursor: text; }
+      /* Fap mode is always dark. */
+      body.private { --panel: hsl(268 24% 10%); --panel-fg: hsl(268 20% 94%); --panel-muted: hsl(268 10% 68%); --panel-select: hsl(268 24% 22%); --accent: hsl(268 75% 76%); background: var(--panel); color: var(--panel-fg); color-scheme: dark; }
+    </style>
+  </head>
+  <body>
+    <main hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"></svg>
+      <h1></h1>
+      <p></p>
+      <div class="actions"></div>
+      <details><summary>Technical details</summary><code></code></details>
+    </main>
+    <script src="common.js"></script>
+    <script src="trouble.js"></script>
+  </body>
+</html>

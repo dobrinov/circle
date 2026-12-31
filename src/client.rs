@@ -46,6 +46,8 @@ pub enum Role {
     ExtPopup,
     /// Covers a tab whose site is off limits right now.
     Guard(TabId),
+    /// Says why a tab's page didn't open.
+    Trouble(TabId),
     /// A Chrome window an extension opened (`chrome.windows.create`); its
     /// page moves to a Circle tab and the window closes.
     Stray,
@@ -438,6 +440,7 @@ wrap_life_span_handler! {
                     | Role::Recorder
                     | Role::Start
                     | Role::Guard(_)
+                    | Role::Trouble(_)
                     | Role::RecBar
                     | Role::Splitter
                     | Role::Autofill
@@ -463,7 +466,7 @@ wrap_life_span_handler! {
         fn do_close(&self, browser: Option<&mut Browser>) -> c_int {
             let id = browser.map(|b| b.identifier());
             let quitting = id.is_some_and(controller::page_agreed);
-            if let (Role::Tab(_) | Role::Guard(_) | Role::ExtPopup, Some(id), false) =
+            if let (Role::Tab(_) | Role::Guard(_) | Role::Trouble(_) | Role::ExtPopup, Some(id), false) =
                 (self.role, id, quitting)
             {
                 // Later, as releasing the view destroys the browser that is
@@ -558,6 +561,7 @@ wrap_request_handler! {
                     | Role::Recorder
                     | Role::Start
                     | Role::Guard(_)
+                    | Role::Trouble(_)
                     | Role::RecBar
                     | Role::Splitter
                     | Role::Autofill
@@ -577,10 +581,14 @@ wrap_request_handler! {
             error_code: c_int,
             error_string: Option<&CefString>,
         ) {
+            let url = browser
+                .and_then(|b| b.main_frame())
+                .map(|f| CefString::from(&f.url()).to_string());
+            if let Role::Tab(id) = self.role {
+                let url = url.clone().unwrap_or_default();
+                controller::dispatch(Cmd::PageFailed(id, "CRASHED".to_owned(), url));
+            }
             if matches!(self.role, Role::Tab(_)) && crate::bugreport::is_recording() {
-                let url = browser
-                    .and_then(|b| b.main_frame())
-                    .map(|f| CefString::from(&f.url()).to_string());
                 controller::dispatch(Cmd::BugLog {
                     tab: match self.role { Role::Tab(id) => Some(id), _ => None },
                     kind: "page crashed",
@@ -598,6 +606,18 @@ wrap_load_handler! {
     }
 
     impl LoadHandler {
+        /// For pages that arrived; error pages don't get here.
+        fn on_load_start(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _transition: TransitionType,
+        ) {
+            if let (Role::Tab(tab), true) = (self.role, frame.is_some_and(|f| f.is_main() != 0)) {
+                controller::dispatch(Cmd::PageArrived(tab));
+            }
+        }
+
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: c_int) {
             let is_main = frame.is_some_and(|f| f.is_main() != 0);
             match (self.role, is_main) {
@@ -616,9 +636,12 @@ wrap_load_handler! {
             failed_url: Option<&CefString>,
         ) {
             let text = string(error_text);
+            let main = frame.is_some_and(|f| f.is_main() != 0);
+            if let (Role::Tab(id), true) = (self.role, main) {
+                controller::dispatch(Cmd::PageFailed(id, text.clone(), string(failed_url)));
+            }
             // ERR_ABORTED is a navigation replaced by another, not a failure.
             if matches!(self.role, Role::Tab(_)) && crate::bugreport::is_recording() && text != "ERR_ABORTED" {
-                let main = frame.is_some_and(|f| f.is_main() != 0);
                 controller::dispatch(Cmd::BugLog {
                     tab: match self.role { Role::Tab(id) => Some(id), _ => None },
                     kind: if main { "load failed" } else { "frame load failed" },

@@ -222,6 +222,16 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../ui/guard.html"),
     ),
     (
+        "/trouble.html",
+        "text/html",
+        include_bytes!("../ui/trouble.html"),
+    ),
+    (
+        "/trouble.js",
+        "text/javascript",
+        include_bytes!("../ui/trouble.js"),
+    ),
+    (
         "/guard.js",
         "text/javascript",
         include_bytes!("../ui/guard.js"),
