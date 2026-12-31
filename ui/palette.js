@@ -76,7 +76,7 @@
     { name: "Settings", run: act("show_settings"), keys: "mod+,", also: "preferences options" },
     { name: "History", run: act("show_history") },
     { name: "Extensions", run: act("show_extensions"), also: "add-ons plugins" },
-    { name: "Stats & Focus: Where Your Time Goes, Off-Limits Hours", run: act("show_stats") },
+    { name: "Focus: Where Your Time Goes, Quiet Hours", run: act("show_stats"), also: "stats statistics off limits block sites screen time" },
     { name: () => (state?.agent?.enabled ? "Stop Letting AI Agents Use Circle" : "Let AI Agents Use Circle"), run: act("toggle_agent_access"), also: "allow agent control turn off" },
     { name: "Clear Browsing Data…", run: act("clear_browsing_data"), keys: "mod+shift+⌫", also: "delete cookies cache history" },
     { name: "Appearance: Dark", run: act({ appearance: "dark" }), also: "theme mode" },

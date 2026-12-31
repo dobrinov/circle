@@ -1555,7 +1555,7 @@ fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
             ),
             separator(),
             item(mtm, "History", Some(sel!(circleShowHistory:)), "y", cmd),
-            item(mtm, "Stats & Focus", Some(sel!(circleShowStats:)), "", cmd),
+            item(mtm, "Focus", Some(sel!(circleShowStats:)), "", cmd),
             item(
                 mtm,
                 "Clear Browsing Data…",

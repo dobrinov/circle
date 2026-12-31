@@ -12,6 +12,11 @@
   --panel-muted: hsl(230 8% 46%);
   --panel-select: hsl(var(--hue) 70% 94%);
   --accent: hsl(var(--hue) 60% 48%);
+  /* Text on the accent, text that warns, and what floats over the rest. */
+  --on-accent: white;
+  --danger: hsl(0 70% 46%);
+  --raised: hsl(0 0% 100%);
+  --edge: hsl(0 0% 0% / 0.08);
   --shadow: 0 1px 2px hsl(0 0% 0% / 0.06), 0 6px 18px hsl(0 0% 0% / 0.08);
   --radius: 10px;
   color-scheme: light;
@@ -31,12 +36,17 @@
     --panel-muted: hsl(var(--hue) 8% 62%);
     --panel-select: hsl(var(--hue) 30% 24%);
     --accent: hsl(var(--hue) 75% 72%);
+    --on-accent: hsl(var(--hue) 40% 12%);
+    --danger: hsl(0 85% 74%);
+    --raised: hsl(var(--hue) 13% 20%);
+    --edge: hsl(0 0% 100% / 0.14);
     --shadow: 0 1px 2px hsl(0 0% 0% / 0.3), 0 8px 24px hsl(0 0% 0% / 0.35);
     color-scheme: dark;
   }
 }
 
 * { box-sizing: border-box; }
+::selection { background: hsl(var(--hue) 75% 60% / 0.35); }
 
 html, body {
   margin: 0;

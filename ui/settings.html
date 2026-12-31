@@ -152,7 +152,7 @@
       /* Filled buttons, no outlines. */
       .button { height: 30px; padding: 0 14px; border-radius: 6px; background: var(--panel-select); font-size: 13px; font-weight: 600; }
       .button:hover { background: color-mix(in srgb, var(--panel-fg) 12%, transparent); }
-      .button.danger { color: hsl(0 70% 50%); background: hsl(0 70% 50% / 0.1); }
+      .button.danger { color: var(--danger); background: hsl(0 70% 50% / 0.1); }
       .button.danger:hover { background: hsl(0 70% 50% / 0.16); }
 
       .empty { padding: 16px; color: var(--panel-muted); }
@@ -286,8 +286,8 @@
               <div class="value"><button class="button" id="history">Show History</button></div>
             </div>
             <div class="row">
-              <div class="label">Stats &amp; focus<small>How long you spend where, and hours when some sites are off limits</small></div>
-              <div class="value"><button class="button" id="stats">Show Stats</button></div>
+              <div class="label">Focus<small>How long you spend where, and quiet hours when some sites are off limits</small></div>
+              <div class="value"><button class="button" id="stats">Open</button></div>
             </div>
             <div class="row">
               <div class="label">Clear browsing data<small>History, cookies and cached files</small></div>

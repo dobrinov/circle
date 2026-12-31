@@ -3,41 +3,55 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Stats &amp; Focus</title>
+    <title>Focus</title>
     <link rel="stylesheet" href="common.css" />
     <style>
       :root { --other: #257de0; --sink: #f47230; --grid: #e7e7e7; --orbit-face: var(--panel); }
       @media (prefers-color-scheme: dark) { :root { --other: #338ced; --sink: #e76624; --grid: hsl(0 0% 100% / 0.1); } }
       html, body { background: var(--panel); color: var(--panel-fg); height: auto; min-height: 100%; overflow: auto; }
       body { font-size: 14px; line-height: 1.45; }
-      main { max-width: 900px; margin: 0 auto; padding: 22px 24px 72px; }
+      main { max-width: 720px; margin: 0 auto; padding: 40px 28px 72px; }
       [hidden] { display: none !important; }
-      header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 0; background: var(--panel); }
-      h1 { margin: 0; flex: 1; font-size: 22px; letter-spacing: -0.01em; white-space: nowrap; }
-      h2 { margin: 0; font-size: 16px; }
+      header { display: flex; align-items: center; gap: 22px; }
+      header > div:first-child { flex: 1; min-width: 0; }
+      header .orbit { width: 92px; flex: none; }
+      h1 { margin: 0; font-size: 30px; line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+      header p { margin-top: 6px; color: var(--panel-muted); font-size: 15px; text-wrap: pretty; }
+      h2 { margin: 0; font-size: 15px; font-weight: 650; }
       p { margin: 0; }
       .muted, small { color: var(--panel-muted); }
       small { display: block; font-size: 12px; }
 
-      .seg { display: flex; padding: 3px; border-radius: 10px; background: var(--panel-select); }
-      .seg button { height: 28px; padding: 0 13px; border-radius: 7px; font-weight: 600; color: var(--panel-muted); }
-      .seg button[aria-pressed="true"] { background: var(--panel); color: var(--panel-fg); box-shadow: 0 1px 2px hsl(0 0% 0% / 0.12); }
       .button { height: 32px; padding: 0 14px; border-radius: 9px; background: var(--panel-select); font-weight: 600; flex: none; }
       .button:hover { background: color-mix(in srgb, var(--panel-fg) 12%, transparent); }
       .button.primary { background: var(--panel-fg); color: var(--panel); }
       .button.primary:hover { opacity: 0.88; }
-      .button.danger { color: hsl(0 70% 48%); }
+      .button.danger { color: var(--danger); }
       .button.sure { background: hsl(0 65% 48%); color: #fff; }
       .round { width: 32px; padding: 0; font-size: 16px; }
       .round:disabled { opacity: 0.3; }
       button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-      .card { padding: 20px; border: 1px solid var(--line); border-radius: 16px; }
-      section { margin-top: 18px; }
+      .card { border: 1px solid var(--line); border-radius: 14px; }
+      section { margin-top: 32px; }
+      section.card { margin-top: 28px; padding: 16px 18px; }
 
-      /* ----- the hero: the ring and what it adds up to ----- */
-      #hero { display: grid; grid-template-columns: minmax(280px, 400px) 1fr; gap: 28px; align-items: center; }
-      #ring { position: relative; }
+      /* ----- the week ----- */
+      #week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+      #week button { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; height: 186px; padding: 0 0 7px; border-radius: 10px; }
+      #week button:hover { background: color-mix(in srgb, var(--panel-fg) 5%, transparent); }
+      #week button[aria-pressed="true"] { background: var(--panel-select); }
+      #week b { font-size: 12.5px; font-weight: 600; opacity: 0; white-space: nowrap; }
+      #week button:hover b, #week button:focus-visible b, #week button[aria-pressed="true"] b { opacity: 1; }
+      #week small { font-size: 13px; }
+      #week .stack { display: flex; flex-direction: column; gap: 2px; width: 24px; }
+      #week i { display: block; background: var(--other); }
+      #week i.sink { background: var(--sink); }
+      #week i:first-child { border-radius: 4px 4px 0 0; }
+      #week i.none { height: 2px; background: var(--grid); }
+
+      /* ----- by the hour ----- */
+      #ring { position: relative; max-width: 400px; margin: 12px auto 0; }
       #ring > svg { display: block; width: 100%; overflow: visible; }
       #ring .bar { transition: opacity 0.12s; }
       #ring g.hour:hover .bar, #ring g.hour:focus-visible .bar { opacity: 0.7; }
@@ -50,24 +64,11 @@
       .orbit .zzz { animation: float 3s ease-in-out infinite; }
       @keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(0.1); } }
       @keyframes float { 50% { transform: translateY(-4px); opacity: 0.4; } }
-      #columns { width: 100%; }
-      #columns svg { display: block; width: 100%; overflow: visible; }
-      #columns text { fill: var(--panel-muted); font-size: 11px; }
-      #columns g.col { outline: none; cursor: pointer; }
-      #columns g.col:hover .hit, #columns g.col:focus-visible .hit { fill: color-mix(in srgb, var(--panel-fg) 6%, transparent); }
-      #hero.wide { grid-template-columns: 1fr; }
-      #hero:not(.wide) .tiles { grid-template-columns: 1fr 1fr; }
-      .total { font-size: 50px; line-height: 1.05; font-weight: 700; letter-spacing: -0.03em; }
-      .fun { margin-top: 6px; font-size: 15px; text-wrap: pretty; }
-      .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 16px; }
+      .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 12px; color: var(--panel-muted); font-size: 13px; }
       .legend span { display: inline-flex; align-items: center; gap: 7px; }
       .legend i { width: 11px; height: 11px; border-radius: 3px; background: var(--other); }
       .legend .sink { background: var(--sink); }
       .legend .hours { height: 4px; background: var(--panel-muted); border-radius: 2px; }
-      .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 10px; margin-top: 18px; }
-      .tile { padding: 11px 13px; border-radius: 12px; background: var(--panel-select); }
-      .tile b { display: block; font-size: 20px; line-height: 1.2; }
-      .tile span { font-size: 12px; color: var(--panel-muted); }
 
       /* ----- sites ----- */
       .site { display: grid; grid-template-columns: 24px minmax(90px, 200px) 1fr auto auto; align-items: center; gap: 12px; min-height: 38px; }
@@ -80,8 +81,14 @@
       .site .limit:hover { background: var(--panel-select); }
       .head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
       .head h2 { flex: 1; }
-      details { margin-top: 14px; }
-      summary { color: var(--panel-muted); font-size: 13px; width: fit-content; }
+      details { border-top: 1px solid var(--line); }
+      details:last-of-type { border-bottom: 1px solid var(--line); }
+      summary { display: flex; align-items: center; min-height: 48px; font-size: 15px; font-weight: 600; list-style: none; }
+      summary::after { content: "›"; margin-left: 12px; font-size: 18px; font-weight: 400; color: var(--panel-muted); transition: transform 0.15s; }
+      details[open] > summary::after { transform: rotate(90deg); }
+      summary span:first-child { flex: 1; }
+      summary .muted { font-weight: 400; font-size: 13px; }
+      details > div { padding: 0 0 18px; }
       table { margin-top: 8px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
       td, th { padding: 4px 22px 4px 0; text-align: left; font-weight: 400; }
       th { color: var(--panel-muted); }
@@ -96,9 +103,13 @@
       .meter { height: 4px; margin-top: 6px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
       .meter div { height: 100%; border-radius: 2px; background: var(--accent); }
 
-      /* ----- focus hours ----- */
+      /* ----- quiet hours ----- */
+      .plan { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+      .plan > div { flex: 1 1 260px; min-width: 0; }
+      .plan p { margin-top: 2px; color: var(--panel-muted); overflow-wrap: anywhere; }
+      .plan + .period { margin-top: 14px; }
+      .entry + .entry { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
       .period { padding: 16px; border-radius: 14px; background: var(--panel-select); }
-      .period + .period { margin-top: 12px; }
       .period.off > :not(.line) { opacity: 0.5; }
       .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
       .period > * + * { margin-top: 12px; }
@@ -132,9 +143,7 @@
       #tip i { width: 12px; height: 3px; border-radius: 2px; background: var(--other); }
       #tip i.sink { background: var(--sink); }
       @media (max-width: 720px) {
-        #hero { grid-template-columns: 1fr; justify-items: center; }
-        #hero > * { width: 100%; }
-        #ring { max-width: 380px; }
+        header .orbit { width: 64px; }
         .site { grid-template-columns: 24px 1fr auto auto; }
         .site .track { grid-column: 2 / 4; grid-row: 2; }
       }
@@ -144,46 +153,40 @@
   <body>
     <main hidden>
       <header>
-        <h1 id="title">Your day</h1>
-        <button class="button round" id="prev" aria-label="Earlier">‹</button>
-        <button class="button round" id="next" aria-label="Later">›</button>
-        <div class="seg" id="range" role="group" aria-label="Range">
-          <button data-range="1">Day</button><button data-range="7">Week</button><button data-range="30">30 days</button>
-        </div>
+        <div><h1 id="title"></h1><p id="about"></p></div>
+        <div id="orbit" aria-hidden="true"></div>
       </header>
 
-      <section class="card" id="hero">
-        <div id="chart"></div>
-        <div>
-          <div class="total" id="total"></div>
-          <p class="fun" id="fun"></p>
-          <div class="legend" id="legend"></div>
-          <div class="tiles" id="tiles"></div>
+      <section>
+        <div class="head">
+          <h2 id="week-name">This week</h2>
+          <button class="button round" id="prev" aria-label="The week before">‹</button>
+          <button class="button round" id="next" aria-label="The week after">›</button>
         </div>
+        <div id="week"></div>
+        <div class="legend" id="legend"></div>
       </section>
 
-      <section class="card" id="sites-card">
+      <section id="sites-card">
         <div class="head"><h2>Where it went</h2><button class="button" id="all" hidden></button></div>
         <div id="sites"></div>
-        <details id="table"><summary>Show as a table</summary><div></div></details>
       </section>
 
       <section class="card" id="focus">
-        <div class="head"><h2>Off-limits hours</h2><button class="button" id="add">Add hours</button></div>
         <div id="periods"></div>
       </section>
 
-      <section class="card">
-        <div class="head"><h2>Badges</h2><span class="muted" id="earned"></span></div>
-        <div id="badges"></div>
-      </section>
-
-      <section class="card">
-        <div class="line">
-          <div class="grow"><b>Keep statistics</b><small>Only on this computer, never sent anywhere. Fap mode is never counted. Clearing your history clears these too.</small></div>
-          <button class="button danger" id="clear">Clear statistics</button>
-          <button class="switch" id="collect" role="switch" aria-label="Keep statistics"></button>
-        </div>
+      <section>
+        <details id="hours"><summary><span>By the hour</span></summary><div id="chart"></div></details>
+        <details><summary><span>Badges</span><span class="muted" id="earned"></span></summary><div id="badges"></div></details>
+        <details>
+          <summary><span>What is kept</span><span class="muted" id="kept"></span></summary>
+          <div class="line">
+            <p class="grow muted">How long you spend on each site, only on this computer. Fap mode is never counted. Clearing your history clears this too.</p>
+            <button class="button danger" id="clear">Clear it now</button>
+            <button class="switch" id="collect" role="switch" aria-label="Keep statistics"></button>
+          </div>
+        </details>
       </section>
     </main>
     <div id="tip" role="tooltip" hidden></div>

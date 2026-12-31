@@ -19,6 +19,9 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - When a page doesn't open or stops working, Circle says why in plain words. A mistyped
   address gets a button to the site you probably meant, from your own history, and a
   page that failed because you were offline opens when you're back.
+- A download that didn't finish has a Try again button, and says when you canceled it
+  yourself. Downloads that failed before they started are listed too.
+- Close the others, in the menu of a tab under Today, with Undo.
 - Undo for clearing today's tabs and for deleting a space or a folder, in the sidebar
   for a few seconds and in the command bar after that. Pages load again when you open them.
 - Allow a site to use something only this time: until you close its tab or leave the site.
@@ -41,6 +44,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
   press Only for one kind of files. Filters without files in the review stay out of the
   way; change them all under Edit filters.
 - The page you see with no tab open offers the tabs you closed last.
+- Stats & Focus is now Focus: how long you spent today or this week, how that compares,
+  where it went, and your quiet hours in a sentence each. Press a day to see it; the
+  hours, badges and what is kept are one step further.
+- Shorter menus on tabs, folders and spaces. Moving to a folder or a space is one step
+  inside, and the menu of the page you're on shows the shortcuts.
 - Fap mode starts with what it forgets and what others may still see.
 - Find in page opens over the page it searches in split view.
 - The sidebar shows one notice at a time, the one that needs you first, with the
@@ -62,6 +70,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - On macOS, the command bar and the sidebar over the page now stay out of screen
   recordings and screen sharing in fap mode, like the rest of the window.
 - Addresses that don't exist are no longer suggested from your history.
+- In dark mode, buttons in your space's color, warnings in red and the sidebar's menus
+  are easier to read.
 - Links in "What's new" showed as raw text.
 
 ## [0.7.0] - 2026-12-30

@@ -18,7 +18,7 @@
 
       .button { height: 32px; padding: 0 14px; border-radius: 8px; background: var(--panel-select); font-weight: 600; flex: none; }
       .button:hover { background: color-mix(in srgb, var(--panel-fg) 12%, transparent); }
-      .button.danger { color: hsl(0 70% 50%); }
+      .button.danger { color: var(--danger); }
       .button.danger.sure { color: white; background: hsl(0 65% 48%); }
       .button.primary { background: var(--panel-fg); color: var(--panel); }
       .button.primary:hover { opacity: 0.88; }
@@ -46,7 +46,7 @@
       .desc { margin: 4px 0 0; color: var(--panel-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
       .off .about { opacity: 0.6; }
       .status { color: var(--accent); }
-      .error { color: hsl(0 65% 50%); overflow-wrap: anywhere; }
+      .error { color: var(--danger); overflow-wrap: anywhere; }
       .actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
       .actions .grow { flex: 1; }
 

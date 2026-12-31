@@ -950,13 +950,21 @@ wrap_download_handler! {
                 return;
             };
             let path = CefString::from(&item.full_path()).to_string();
-            if path.is_empty() {
+            let canceled = item.is_canceled() != 0;
+            let interrupted = item.is_interrupted() != 0;
+            let url = CefString::from(&item.original_url()).to_string();
+            // Without a path yet it isn't one to show, unless it never got one.
+            if path.is_empty() && !interrupted {
                 return;
             }
             let name = std::path::Path::new(&path)
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+                .unwrap_or_else(|| {
+                    let page = url::Url::parse(&url).ok();
+                    let last = page.as_ref().and_then(|u| u.path_segments()?.next_back());
+                    last.filter(|n| !n.is_empty()).unwrap_or("File").to_owned()
+                });
             if item.is_complete() != 0 {
                 mark_downloaded(
                     std::path::Path::new(&path),
@@ -970,7 +978,15 @@ wrap_download_handler! {
                 path,
                 percent: item.percent_complete(),
                 complete: item.is_complete() != 0,
-                failed: item.is_canceled() != 0 || item.is_interrupted() != 0,
+                failed: canceled || interrupted,
+                canceled,
+                url,
+                tab: match self.role {
+                    Role::Tab(id) => Some(id),
+                    _ => None,
+                },
+                retry: false,
+                private: false,
             }));
         }
     }

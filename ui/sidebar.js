@@ -500,6 +500,8 @@
     if (event.target.closest("[data-bug-stop]")) return circle.send({ cmd: "bug_report_stop" });
     const unsplit = event.target.closest("[data-unsplit]");
     if (unsplit) return circle.send({ cmd: "unsplit", id: Number(unsplit.dataset.unsplit) });
+    const retry = event.target.closest("[data-retry]");
+    if (retry) return circle.send({ cmd: "retry_download", id: Number(retry.dataset.retry) });
     const target = event.target.closest("[data-close],[data-reset],[data-space],[data-space-menu],[data-download],.tab,.fav");
     hideMenu();
     if (!target) return;
@@ -844,9 +846,9 @@
       if (active) {
         card = `${icon(DOWN_ICON)}<span class="grow"><span style="display:flex;gap:6px">${name}<span class="meta">${Math.max(shown.percent, 0)}%</span></span><div class="bar"><i style="width:${Math.max(shown.percent, 2)}%"></i></div></span>`;
       } else {
-        const line = shown.failed ? "Download failed" : "Saved to Downloads";
+        const line = shown.canceled ? "Canceled" : shown.failed ? "Didn't finish" : "Saved to Downloads";
         card = `${icon(shown.failed ? '<path d="m4 4 8 8M12 4l-8 8"/>' : '<path d="m3 8.5 3.5 3.5L13 4.5"/>')}<span class="grow" style="display:grid">${name}<span class="meta">${line}</span></span>${
-          shown.failed ? "" : `<button data-download="${shown.id}" title="Show in folder">Show</button>`
+          shown.failed ? (shown.retry ? `<button data-retry="${shown.id}">Try again</button>` : "") : `<button data-download="${shown.id}" title="Show in folder">Show</button>`
         }`;
       }
     }
@@ -988,12 +990,12 @@
       body = downloads
         .map((d) => {
           const ext = (d.name.match(/\.([a-z0-9]{1,5})$/i) || [])[1] || "file";
-          const status = d.failed ? "Failed" : d.complete ? ago(d.at) : `${Math.max(d.percent, 0)}% · downloading`;
+          const status = d.canceled ? "Canceled" : d.failed ? "Didn't finish" : d.complete ? ago(d.at) : `${Math.max(d.percent, 0)}% · downloading`;
           const bar = d.complete || d.failed ? "" : `<div class="bar"><i style="width:${Math.max(d.percent, 2)}%"></i></div>`;
           return `<div class="lib-item ${d.failed ? "failed" : ""}" data-download="${d.id}" title="${circle.esc(d.path)}">
             <span class="ext">${circle.esc(ext)}</span>
             <div class="info"><div class="name ellipsis">${circle.esc(d.name)}</div><small>${status}</small>${bar}</div>
-            <button class="reveal" data-download="${d.id}" title="Show in folder" aria-label="Show in folder">${FOLDER_ICON_SM}</button>
+            ${d.retry ? `<button class="retry" data-retry="${d.id}" aria-label="Try ${circle.esc(d.name)} again">Try again</button>` : d.failed ? "" : `<button class="reveal" data-download="${d.id}" title="Show in folder" aria-label="Show in folder">${FOLDER_ICON_SM}</button>`}
           </div>`;
         })
         .join("");
@@ -1180,32 +1182,58 @@
     menu.classList.remove("open");
   }
 
+  // An item runs something, opens a list of its own (`sub`), or is a "-" or a
+  // label. `key` is its shortcut, `more` marks one that opens something.
   function showMenu(event, items) {
     event.preventDefault();
-    menu.className = "";
-    menu.innerHTML = items
-      .map((item) =>
-        item === "-"
-          ? "<hr>"
-          : item.label
-            ? `<div class="label">${circle.esc(item.label)}</div>`
-            : `<button data-index="${items.indexOf(item)}">${circle.esc(item.text)}</button>`,
-      )
-      .join("");
-    menu.classList.add("open");
-    const x = Math.min(event.clientX, innerWidth - menu.offsetWidth - 6);
-    const y = Math.min(event.clientY, innerHeight - menu.offsetHeight - 6);
-    menu.style.left = `${Math.max(6, x)}px`;
-    menu.style.top = `${Math.max(6, y)}px`;
-    menu.onclick = (e) => {
-      const button = e.target.closest("button[data-index]");
-      if (!button) return;
-      e.stopPropagation();
-      hideMenu();
-      items[Number(button.dataset.index)].run();
+    const at = { x: event.clientX, y: event.clientY };
+    const draw = (list, back) => {
+      const all = back ? [{ text: back, back: true, run: () => draw(items) }, "-", ...list] : list;
+      menu.className = "";
+      menu.innerHTML = all
+        .map((item, i) =>
+          item === "-"
+            ? "<hr>"
+            : item.label
+              ? `<div class="label">${circle.esc(item.label)}</div>`
+              : `<button role="menuitem" data-index="${i}">${item.back ? '<i class="back" aria-hidden="true">‹</i>' : ""}<span class="ellipsis">${circle.esc(item.text)}</span>${item.key ? `<kbd>${item.key}</kbd>` : item.sub || item.more ? '<i aria-hidden="true">›</i>' : ""}</button>`,
+        )
+        .join("");
+      menu.classList.add("open");
+      menu.scrollTop = 0;
+      menu.style.left = `${Math.max(6, Math.min(at.x, innerWidth - menu.offsetWidth - 6))}px`;
+      menu.style.top = `${Math.max(6, Math.min(at.y, innerHeight - menu.offsetHeight - 6))}px`;
+      menu.onclick = (e) => {
+        const button = e.target.closest("button[data-index]");
+        if (!button) return;
+        e.stopPropagation();
+        const item = all[Number(button.dataset.index)];
+        if (item.sub) draw(item.sub, item.text);
+        else if (item.back) item.run();
+        else {
+          hideMenu();
+          item.run();
+        }
+        // The keyboard goes on in the list that just opened.
+        if ((item.sub || item.back) && e.detail === 0) menu.querySelector("button")?.focus();
+      };
     };
+    draw(items);
   }
 
+  menu.setAttribute("role", "menu");
+  document.addEventListener("keydown", (e) => {
+    if (!menu.classList.contains("open") || menu.className !== "open") return;
+    const buttons = [...menu.querySelectorAll("button")];
+    const i = buttons.indexOf(document.activeElement);
+    const back = menu.querySelector(".back")?.closest("button");
+    if (e.key === "ArrowDown") buttons[(i + 1) % buttons.length].focus();
+    else if (e.key === "ArrowUp") buttons[(i <= 0 ? buttons.length : i) - 1].focus();
+    else if (e.key === "ArrowRight" && i >= 0 && buttons[i].lastElementChild.tagName === "I") buttons[i].click();
+    else if (e.key === "ArrowLeft" && back) back.click();
+    else return;
+    e.preventDefault();
+  });
   document.addEventListener("keydown", (e) => e.key === "Escape" && hideMenu());
   window.addEventListener("blur", hideMenu);
 
@@ -1217,14 +1245,14 @@
       const move = (to) => () => circle.send({ cmd: "move_folder", id: folder, parent: to });
       const inside = new Set([folder, ...folderTree(folder).map((f) => f.id)]);
       const targets = folderTree().filter((f) => !inside.has(f.id) && f.id !== parent);
+      const to = targets.map((f) => ({ text: folderPath(f), run: move(f.id) }));
+      if (parent !== null) to.push({ text: "Out of its folder", run: move(null) });
       const items = [
-        { text: "Rename…", run: () => renameFolder(folder) },
-        { text: "New Folder Inside", run: () => circle.send({ cmd: "new_folder", parent: folder }) },
+        { text: "Rename", run: () => renameFolder(folder) },
+        { text: "New folder inside", run: () => circle.send({ cmd: "new_folder", parent: folder }) },
       ];
-      if (targets.length || parent !== null) items.push("-", { label: "Move to Folder" });
-      for (const f of targets) items.push({ text: folderPath(f), run: move(f.id) });
-      if (parent !== null) items.push({ text: "Move to Top Level", run: move(null) });
-      items.push("-", { text: "Delete Folder", run: () => circle.send({ cmd: "delete_folder", id: folder }) });
+      if (to.length) items.push({ text: "Move to…", sub: to });
+      items.push("-", { text: "Delete folder", run: () => circle.send({ cmd: "delete_folder", id: folder }) });
       return showMenu(event, items);
     }
     const el = event.target.closest("[data-id]");
@@ -1237,53 +1265,58 @@
     const tab = tabById(id);
     const move = (to, index = 0) => () => circle.send({ cmd: "move", id, section: to, index });
     const inFolder = el.dataset.inFolder ? Number(el.dataset.inFolder) : null;
-    const items = [{ text: "Rename…", run: () => renameTab(id) }];
-    if (tab?.renamed) items.push({ text: "Reset Name", run: () => circle.send({ cmd: "rename_tab", id, name: "" }) });
+    const send = (cmd, more = {}) => () => circle.send({ cmd, id, ...more });
+    // Shortcuts work on the page you're on, so only its menu shows them.
+    const key = (letter, shift) => (id !== state.active ? "" : state.platform === "macos" ? `${shift ? "⇧" : ""}⌘${letter}` : `Ctrl+${shift ? "Shift+" : ""}${letter}`);
+
+    const items = [];
+    if (section === "pinned") items.push({ text: "Unpin", key: key("D"), run: move("today") });
+    else items.push({ text: "Pin", key: key("D"), run: move("pinned", space().pinned.length) });
+    if (section === "favorites") items.push({ text: "Remove from favorites", run: move("today") });
+    else items.push({ text: "Add to favorites", run: move("favorites", state.favorites.length) });
+    if (savedSplit(id) || state.split?.includes(id)) {
+      if (state.split?.includes(id)) items.push({ text: state.split_folded ? "Show both sides" : "Show only this side", run: send("fold_split") });
+      items.push({ text: "End split view", run: send("unsplit") });
+    } else if (state.active && state.active !== id) items.push({ text: "Open beside this page", run: send("split") });
+
     items.push("-");
-    if (section !== "favorites") items.push({ text: "Add to Favorites", run: move("favorites", state.favorites.length) });
-    if (section !== "pinned") items.push({ text: "Pin Tab", run: move("pinned", space().pinned.length) });
-    if (section !== "today") items.push({ text: section === "favorites" ? "Remove from Favorites" : "Unpin Tab", run: move("today") });
     if (section !== "favorites") {
       const folders = folderTree().filter((f) => f.id !== inFolder);
-      items.push("-", { label: "Move to Folder" });
-      for (const f of folders) items.push({ text: folderPath(f), run: () => circle.send({ cmd: "move_to_folder", id, folder: f.id }) });
-      items.push({ text: "New Folder with Tab", run: () => circle.send({ cmd: "new_folder", tab: id }) });
-      if (inFolder) items.push({ text: "Remove from Folder", run: () => circle.send({ cmd: "move_to_folder", id, folder: null }) });
-    }
-    items.push("-");
-    items.push({ text: "Copy Link", run: () => circle.send({ cmd: "copy_url", id }) });
-    items.push({ text: "Duplicate", run: () => circle.send({ cmd: "duplicate", id }) });
-    if (savedSplit(id) || (state.split && state.split.includes(id))) {
-      if (state.split?.includes(id)) {
-        items.push({ text: state.split_folded ? "Show Both Sides" : "Collapse the Other Side", run: () => circle.send({ cmd: "fold_split", id }) });
+      const others = state.spaces.filter((s, i) => i !== state.active_space);
+      const to = folders.map((f) => ({ text: folderPath(f), run: send("move_to_folder", { folder: f.id }) }));
+      to.push({ text: "A new folder", run: () => circle.send({ cmd: "new_folder", tab: id }) });
+      if (inFolder) to.push({ text: "Out of its folder", run: send("move_to_folder", { folder: null }) });
+      if (others.length) {
+        to.unshift({ label: "Folder" });
+        to.push("-", { label: "Space" }, ...others.map((s) => ({ text: `${s.icon ? `${s.icon} ` : ""}${s.name}`, run: send("move_to_space", { space: s.id }) })));
       }
-      items.push({ text: "Separate Split View", run: () => circle.send({ cmd: "unsplit", id }) });
-    } else if (state.active && state.active !== id) {
-      items.push({ text: "Open in Split View", run: () => circle.send({ cmd: "split", id }) });
-      items.push({ text: "Open in Split View Below", run: () => circle.send({ cmd: "split", id, stacked: true }) });
+      items.push({ text: "Move to…", sub: to });
     }
-    if (tab && tab.live && tab.id !== state.active) items.push({ text: "Unload Tab", run: () => circle.send({ cmd: "unload", id }) });
-    const others = state.spaces.filter((s, i) => i !== state.active_space);
-    if (others.length && section !== "favorites") {
-      items.push("-", { label: "Move to Space" });
-      for (const s of others) items.push({ text: `${s.icon ? s.icon + " " : ""}${s.name}`, run: () => circle.send({ cmd: "move_to_space", id, space: s.id }) });
-    }
+    items.push({ text: "Rename", run: () => renameTab(id) });
+    if (tab?.renamed) items.push({ text: "Use the page's own name", run: send("rename_tab", { name: "" }) });
+    items.push({ text: "Copy address", key: key("C", true), run: send("copy_url") });
+    items.push({ text: "Duplicate", key: key("D", true), run: send("duplicate") });
+
     items.push("-");
-    items.push({ text: section === "today" ? "Close Tab" : "Unload & Reset", run: () => circle.send({ cmd: "close", id }) });
+    if (tab?.live && id !== state.active) items.push({ text: "Free its memory", run: send("unload") });
+    if (section === "today") {
+      items.push({ text: "Close", key: key("W"), run: send("close") });
+      if (space().tabs.length > 1) items.push({ text: "Close the others", run: send("close_others") });
+    } else items.push({ text: "Close its page", key: key("W"), run: send("close") });
     showMenu(event, items);
   });
 
   function showSpaceMenu(event) {
     const current = space();
     const items = [
-      { text: "Rename…", run: () => renameSpace(current) },
-      { text: "Change Color…", run: () => showColorPicker(current) },
-      { text: "New Folder", run: () => circle.send({ cmd: "new_folder" }) },
-      { text: "New Space", run: () => circle.send({ cmd: "new_space" }) },
+      { text: "Rename", run: () => renameSpace(current) },
+      { text: "Color", more: true, run: () => showColorPicker(current) },
+      { text: "New folder", run: () => circle.send({ cmd: "new_folder" }) },
       "-",
-      { text: "Clear Today's Tabs", run: () => circle.action("clear_today") },
     ];
-    if (state.spaces.length > 1) items.push({ text: "Delete Space", run: () => circle.send({ cmd: "delete_space", id: current.id }) });
+    if (current.tabs.length) items.push({ text: "Close today's tabs", run: () => circle.action("clear_today") });
+    if (state.spaces.length > 1) items.push({ text: "Delete this space", run: () => circle.send({ cmd: "delete_space", id: current.id }) });
+    if (items.at(-1) === "-") items.pop();
     event.stopPropagation();
     showMenu(event, items);
   }

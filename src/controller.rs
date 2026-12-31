@@ -548,6 +548,13 @@ pub enum UiCmd {
         once: bool,
     },
     ClearDownloads,
+    RetryDownload {
+        id: u32,
+    },
+    /// Closes today's tabs but this one.
+    CloseOthers {
+        id: TabId,
+    },
     RevealDownload {
         id: u32,
     },
@@ -620,6 +627,17 @@ pub struct DownloadInfo {
     pub percent: c_int,
     pub complete: bool,
     pub failed: bool,
+    /// Stopped by the person rather than by a problem.
+    pub canceled: bool,
+    /// Where it came from, before any redirects.
+    #[serde(skip)]
+    pub url: String,
+    #[serde(skip)]
+    pub tab: Option<TabId>,
+    /// Whether "Try again" can fetch it once more (set by the controller).
+    pub retry: bool,
+    #[serde(skip)]
+    pub private: bool,
 }
 
 pub enum PermissionCallback {
@@ -1236,6 +1254,8 @@ pub struct Controller {
     guards: HashMap<TabId, usage_ui::Guard>,
     /// Tabs whose page didn't open or crashed.
     troubles: HashMap<TabId, trouble_ui::Trouble>,
+    /// The address of a failed download being tried again.
+    retrying: Option<String>,
     usage_last: std::time::Instant,
     usage_ticks: u32,
     /// The tab found playing something while nobody touched the computer.
@@ -1624,6 +1644,7 @@ impl Controller {
             start_ready: false,
             guards: HashMap::new(),
             troubles: HashMap::new(),
+            retrying: None,
             usage_last: std::time::Instant::now(),
             usage_ticks: 0,
             usage_playing: None,
@@ -1998,6 +2019,11 @@ impl Controller {
                             percent: 100,
                             complete: true,
                             failed: false,
+                            canceled: false,
+                            url: String::new(),
+                            tab: None,
+                            retry: false,
+                            private: false,
                         });
                     }
                     Err(err) => self.toast(err),
@@ -2605,6 +2631,8 @@ impl Controller {
                     self.ui_dirty = true;
                 }
             }
+            UiCmd::RetryDownload { id } => self.retry_download(id),
+            UiCmd::CloseOthers { id } => self.close_today(Some(id)),
             UiCmd::ClearDownloads => {
                 // Finished and failed ones; anything in progress stays.
                 self.downloads.retain(|d| !d.complete && !d.failed);
@@ -3013,21 +3041,7 @@ impl Controller {
                     self.show_review(&id, true);
                 }
             }
-            Action::ClearToday => {
-                let space = self.session.space().clone();
-                let count = space.tabs.len();
-                if count > 0 {
-                    let what = if count == 1 { "tab" } else { "tabs" };
-                    let removed = crate::model::Removed::Tabs {
-                        space: space.id,
-                        tabs: space.tabs.iter().cloned().enumerate().collect(),
-                    };
-                    self.offer_undo(format!("{count} {what} closed"), removed);
-                }
-                for tab in space.tabs {
-                    self.ask_to_close(tab.id);
-                }
-            }
+            Action::ClearToday => self.close_today(None),
             Action::Undo => self.undo(),
             Action::CloseExtensionPopup => self.close_extension_popup(),
             Action::Quit => {
@@ -3974,6 +3988,35 @@ impl Controller {
 
     /// Offers to put back what was just cleared or deleted. Never in fap
     /// mode, which forgets what is closed.
+    /// Closes today's tabs of this space, but for one (and the page beside it).
+    fn close_today(&mut self, keep: Option<TabId>) {
+        let space = self.session.space().clone();
+        let beside = keep.and_then(|id| match self.split {
+            Some((a, b)) if a == id => Some(b),
+            Some((a, b)) if b == id => Some(a),
+            _ => None,
+        });
+        let tabs: Vec<_> = space
+            .tabs
+            .into_iter()
+            .enumerate()
+            .filter(|(_, tab)| Some(tab.id) != keep && Some(tab.id) != beside)
+            .collect();
+        if tabs.is_empty() {
+            return;
+        }
+        let closing: Vec<TabId> = tabs.iter().map(|(_, tab)| tab.id).collect();
+        let what = if tabs.len() == 1 { "tab" } else { "tabs" };
+        let removed = crate::model::Removed::Tabs {
+            space: space.id,
+            tabs,
+        };
+        self.offer_undo(format!("{} {what} closed", closing.len()), removed);
+        for id in closing {
+            self.ask_to_close(id);
+        }
+    }
+
     fn offer_undo(&mut self, text: String, removed: crate::model::Removed) {
         use crate::model::Removed;
         let private = match &removed {
@@ -4153,15 +4196,52 @@ impl Controller {
         match self.downloads.iter_mut().find(|d| d.id == info.id) {
             Some(existing) => {
                 info.at = existing.at;
+                info.private = existing.private;
+                info.retry = info.failed && is_web_url(&info.url);
                 *existing = info;
             }
             None => {
                 info.at = now();
+                info.private = info.tab.is_some_and(|tab| self.session.is_private_tab(tab));
+                info.retry = info.failed && is_web_url(&info.url);
+                // Trying again takes the place of the one that failed.
+                if self.retrying.as_ref() == Some(&info.url) {
+                    self.retrying = None;
+                    self.downloads.retain(|d| !d.failed || d.url != info.url);
+                }
                 self.downloads.insert(0, info);
                 self.downloads.truncate(MAX_DOWNLOADS);
             }
         }
         self.ui_dirty = true;
+    }
+
+    fn retry_download(&mut self, id: u32) {
+        let Some(download) = self.downloads.iter().find(|d| d.id == id && d.retry) else {
+            return;
+        };
+        let (url, private) = (download.url.clone(), download.private);
+        // From the page it came from, or one with the same sign-ins.
+        let host = download
+            .tab
+            .filter(|tab| self.session.is_private_tab(*tab) == private)
+            .and_then(|tab| self.host(tab))
+            .or_else(|| {
+                if private {
+                    let mut tabs = self.live.keys().copied();
+                    let tab = tabs.find(|tab| self.session.is_private_tab(*tab))?;
+                    self.host(tab)
+                } else {
+                    self.start.browser()?.host()
+                }
+            });
+        match host {
+            Some(host) => {
+                host.start_download(Some(&CefString::from(url.as_str())));
+                self.retrying = Some(url);
+            }
+            None => self.toast("Open its page to download it again".to_owned()),
+        }
     }
 
     fn drag_download(&mut self, id: u32, peek: bool) {
