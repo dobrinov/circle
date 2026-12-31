@@ -21,7 +21,7 @@ use std::{
 
 const WATCH_JS: &str = include_str!("../../ui/agent-watch.js");
 const WATCH_WORLD: &str = "circle-agent-watch";
-/// The pointer that shows what the agent does, with its pictures in it.
+/// The card and pointer that show what the agent does, with their pictures.
 fn pointer_js() -> String {
     format!(
         "{}\n{}",
@@ -39,6 +39,25 @@ const HOLD_IS_NEWS: Duration = Duration::from_secs(60 * 60);
 const AT_IT_SECS: u64 = 30;
 /// More than this and the agent had better look for itself.
 const MOST_NEWS: usize = 30;
+
+/// Something the agent does, to show on the page.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub struct Act {
+    /// The shape for it, one of those in `agent-figure.js`.
+    pub clip: &'static str,
+    /// In words, for the person.
+    pub text: String,
+    /// The element it's about, as a selector.
+    pub target: Option<String>,
+    /// Where on the page's view it clicks.
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    /// The words for it once it's done, for a page that is left by it and
+    /// hears nothing more.
+    pub done: Option<String>,
+    /// How long to show it; without, until the agent is done with it.
+    pub ms: Option<u32>,
+}
 
 /// Something the person did in the agent's tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,8 +243,18 @@ pub(super) struct AgentCompany {
     closed: std::collections::HashSet<TabId>,
     /// Tabs working out of sight, laid out as if they showed.
     backstage: std::collections::HashSet<TabId>,
-    /// The tab the pointer is in.
+    /// The tab with the card and the pointer.
     pointer: Option<TabId>,
+    /// Whether its tab showed at the last layout.
+    seen: bool,
+    /// What it's doing, if that takes as long as it takes.
+    act: Option<Act>,
+    /// The last thing it did that changed something, in words.
+    did: Option<String>,
+    /// What it said last about its work, if it's on a task.
+    says: Option<String>,
+    /// When it began.
+    since: Option<Instant>,
     /// Every tab it used in this piece of work.
     used: std::collections::HashSet<TabId>,
 }
@@ -255,6 +284,7 @@ impl Controller {
             self.company.after_hold = held.filter(|(when, _)| when.elapsed() < HOLD_IS_NEWS);
         }
         self.company.asked = Some(Instant::now());
+        self.company.since.get_or_insert_with(Instant::now);
     }
 
     /// Has the sidebar show the agent for a little while.
@@ -305,6 +335,7 @@ impl Controller {
             "review": review.as_ref().map(|r| &r.title),
             "review_files": review.as_ref().map(|r| r.files),
             "tab": company.tab.and_then(|t| self.session.tab(t)).map(|t| t.display_title()),
+            "did": company.did,
         })
     }
 
@@ -509,10 +540,17 @@ impl Controller {
 
     pub(super) fn agent_idle(&mut self) {
         self.ui_dirty = true;
-        if self.agent_active_until.is_some_and(|t| t > Instant::now()) || self.company.paused {
+        if self.agent_active_until.is_some_and(|t| t > Instant::now())
+            || self.company.paused
+            // It may think for longer than that.
+            || self.task_runs()
+        {
             self.pointer_mood();
         } else {
             self.pointer_leaves();
+            self.company.act = None;
+            self.company.did = None;
+            self.company.since = None;
             for tab in std::mem::take(&mut self.company.backstage) {
                 self.leave_backstage(tab);
             }
@@ -587,24 +625,56 @@ impl Controller {
         true
     }
 
-    /// What the pointer looks like when it isn't doing anything.
+    /// Shows how things are with the agent in a tab, and what it's beginning.
+    fn pointer_tells(&mut self, tab: TabId, act: Option<&Act>) -> bool {
+        let company = &self.company;
+        let busy = company.tabs.get(&tab).is_some_and(Company::is_busy);
+        let (clip, text) = match (company.paused, busy) {
+            (true, _) => ("rest", "On hold until you press Continue"),
+            (_, true) => ("wait", "Your turn. The agent goes on when you're done"),
+            _ => ("think", company.says.as_deref().unwrap_or("Thinking")),
+        };
+        let state = json!({
+            "act": act,
+            "mood": { "clip": clip, "text": text },
+            "did": company.did.as_deref().unwrap_or_default(),
+            "elapsed": company.since.map_or(0, |t| t.elapsed().as_millis() as u64),
+        });
+        self.pointer(tab, format!("tell({state})"))
+    }
+
+    /// Says how things are when the agent isn't beginning anything.
     fn pointer_mood(&mut self) {
-        let Some(tab) = self.company.pointer else {
-            return;
-        };
-        let busy = self.company.tabs.get(&tab).is_some_and(Company::is_busy);
-        let mood = match (self.company.paused, busy) {
-            (true, _) => "rest",
-            (_, true) => "wait",
-            _ => "think",
-        };
-        self.pointer(tab, format!("mood('{mood}')"));
+        if let Some(tab) = self.company.pointer {
+            self.pointer_tells(tab, None);
+        }
+    }
+
+    /// The agent on a task said something about its work.
+    pub(super) fn agent_says(&mut self, text: String) {
+        self.company.says = Some(text);
+        // What it's in the middle of goes on.
+        if self.company.act.is_none() {
+            self.pointer_mood();
+        }
+    }
+
+    /// The person came to the tab the agent works in, or went elsewhere.
+    pub(super) fn agent_is_seen(&mut self, shown: &[TabId]) {
+        let tab = self.company.tab.filter(|t| shown.contains(t));
+        let came = tab.is_some() && !self.company.seen;
+        self.company.seen = tab.is_some();
+        if let Some(tab) = tab.filter(|t| came && self.agent_in(*t).is_some()) {
+            let act = self.company.act.clone();
+            self.pointer_tells(tab, act.as_ref());
+        }
     }
 
     /// The page the pointer was in was replaced by another.
     pub(super) fn pointer_returns(&mut self, tab: TabId) {
         if self.company.pointer == Some(tab) {
-            self.pointer_mood();
+            let act = self.company.act.clone();
+            self.pointer_tells(tab, act.as_ref());
         }
     }
 
@@ -612,15 +682,17 @@ impl Controller {
         self.pointer_parts(None);
     }
 
-    /// Leaves after showing `clip`, if any.
-    pub(super) fn pointer_parts(&mut self, clip: Option<&str>) {
+    /// Leaves after showing a shape with some words, if any.
+    pub(super) fn pointer_parts(&mut self, last: Option<(&str, &str)>) {
         let Some(tab) = self.company.pointer.take() else {
             return;
         };
         if let Some(browser) = self.live.get(&tab).and_then(|l| l.view.browser()) {
+            let (clip, text) = last.unzip();
             let leave = format!(
-                "window.__circlePointer && __circlePointer.leave({})",
-                json!(clip)
+                "window.__circlePointer && __circlePointer.leave({}, {})",
+                json!(clip),
+                json!(text)
             );
             in_world(&browser, WATCH_WORLD, leave, |_| {});
         }
@@ -668,20 +740,29 @@ pub fn agent_uses(tab: TabId, wants_front: bool) {
     });
 }
 
-/// Shows the pointer doing something in a tab, at a point of the page if given,
-/// for `ms`. Says whether anyone can see it.
-pub fn agent_pointer_does(tab: TabId, clip: &'static str, at: Option<(f64, f64)>, ms: u32) -> bool {
-    let (x, y) = at.unzip();
+/// Shows the agent beginning something in a tab. Says whether anyone can
+/// see it.
+pub fn agent_begins(tab: TabId, act: Act) -> bool {
     with_controller(|c| {
-        c.pointer(
-            tab,
-            format!("act('{clip}', {}, {}, {ms})", json!(x), json!(y)),
-        )
+        c.company.act = act.ms.is_none().then(|| act.clone());
+        c.pointer_tells(tab, Some(&act))
     })
     .unwrap_or(false)
 }
 
-/// Takes the pointer out of the picture, or puts it back. Tells `done` once
+/// The agent is done with that. `did` says so if it's worth telling.
+pub fn agent_ends(did: Option<String>) {
+    with_controller(|c| {
+        c.company.act = None;
+        if did.is_some() {
+            c.company.did = did;
+            c.ui_dirty = true;
+        }
+        c.pointer_mood();
+    });
+}
+
+/// Takes the card and the pointer out of the picture, or puts them back. Tells `done` once
 /// that has happened.
 pub fn agent_pointer_shows(tab: TabId, on: bool, done: Sender<()>) {
     let browser = with_controller(|c| {

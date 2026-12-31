@@ -42,6 +42,8 @@ pub enum Event {
     Session(String),
     /// What it is doing now.
     Step(String),
+    /// The same, in its own words.
+    Says(String),
     /// The end: whether it went well, and its answer.
     Done(bool, String),
 }
@@ -332,12 +334,13 @@ fn read(message: &Value) -> Vec<Event> {
                 .into_iter()
                 .flatten()
                 .filter_map(|part| match part["type"].as_str()? {
-                    "text" => part["text"].as_str()?.lines().next().map(str::to_owned),
-                    "tool_use" => Some(step(part["name"].as_str()?, &part["input"])),
+                    "text" => {
+                        let line = part["text"].as_str()?.trim().lines().next()?;
+                        Some(Event::Says(line.to_owned()))
+                    }
+                    "tool_use" => Some(Event::Step(step(part["name"].as_str()?, &part["input"]))),
                     _ => None,
                 })
-                .filter(|step| !step.trim().is_empty())
-                .map(Event::Step)
                 .collect()
         }
         Some("result") => {
@@ -442,7 +445,7 @@ mod tests {
         assert_eq!(
             read(&work),
             [
-                Event::Step("Let me look.".into()),
+                Event::Says("Let me look.".into()),
                 Event::Step("Opening example.com".into())
             ]
         );

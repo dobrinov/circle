@@ -278,9 +278,9 @@
     // An agent is driving the browser.
     const agent = state.agent;
     const says = {
-      here: ["Agent in control", ""],
+      here: ["Agent in control", agent.did || ""],
       waiting: ["Your turn", "The agent goes on when you're done"],
-      elsewhere: ["Agent at work", agent.tab ? `In “${agent.tab}”` : ""],
+      elsewhere: ["Agent at work", [agent.did, agent.tab && `In “${agent.tab}”`].filter(Boolean).join(". ")],
       review: ["Ready for review", `“${agent.review}”, ${agent.review_files === 1 ? "1 file" : `${agent.review_files} files`}`],
       paused: ["On hold", "It checks what you did when you continue"],
     }[agent.state] || ["Agent in control", ""];

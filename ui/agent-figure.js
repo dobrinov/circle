@@ -1,6 +1,5 @@
-// What an AI agent's pointer looks like: one flat, dark shape
-// with a thin white edge, which says what the agent is doing.
-// Used on pages (agent-pointer.js) and in the sidebar.
+// The shapes that say what an AI agent is doing: flat and dark with a thin
+// white edge. Used on pages (agent-pointer.js) and in the sidebar.
 (() => {
   if (window.agentFigure) return;
   // Drawn around the middle of a square of 100, of which VIEW shows.
@@ -15,13 +14,35 @@
     scroll: chevron(33) + chevron(51),
     rise: '<path class="line" d="M35 49l15-13 15 13M35 67l15-13 15 13"/>',
     load: '<path class="line" d="M50 31a19 19 0 1 1-19 19"/>',
+    script: '<path class="line" d="M41 37L28 50l13 13M59 37l13 13-13 13"/>',
     look: '<path fill-rule="evenodd" d="M42 33h16l4 6h6a6 6 0 0 1 6 6v18a6 6 0 0 1-6 6H32a6 6 0 0 1-6-6V45a6 6 0 0 1 6-6h6zM50 44a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19z"/>',
     wait: '<g><path class="round" d="M37 31h26c0 9-5 14-13 19 8 5 13 10 13 19H37c0-9 5-14 13-19-8-5-13-10-13-19z"/></g>',
     rest: '<rect x="35" y="33" width="11" height="34" rx="5.5"/><rect x="54" y="33" width="11" height="34" rx="5.5"/>',
     done: '<path class="line" pathLength="1" d="M33 51l12 12 23-25"/>',
     oops: '<path class="line" d="M39 40c0-14 23-14 23 0 0 8-12 8-12 17"/><circle cx="50" cy="70" r="5"/>',
   };
+  /**
+   * Makes elements of our own simple markup. Pages may forbid `innerHTML`
+   * (Trusted Types), also to scripts of ours in them.
+   */
+  const build = (markup) => {
+    const all = document.createDocumentFragment();
+    let inside = all;
+    for (const [, end, name, attributes, text] of markup.matchAll(/<(\/?)([a-z]+)([^>]*)>([^<]*)/g)) {
+      if (end) inside = inside.parentNode;
+      else {
+        const svg = name === "svg" || inside instanceof SVGElement;
+        const el = document.createElementNS(svg ? "http://www.w3.org/2000/svg" : "http://www.w3.org/1999/xhtml", name);
+        for (const [, key, value] of attributes.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) el.setAttribute(key, value || "");
+        inside.append(el);
+        if (!attributes.endsWith("/")) inside = el;
+      }
+      if (text.trim()) inside.append(text);
+    }
+    return all;
+  };
   window.agentFigure = {
+    build,
     /** `clip` is one of the shapes. */
     svg: (clip) => {
       const shape = SHAPES[clip] || SHAPES.think;
@@ -40,7 +61,6 @@
       .figure.think circle { animation: figure-hop 1.1s ease-in-out infinite; }
       .figure.think circle:nth-child(2) { animation-delay: 0.14s; }
       .figure.think circle:nth-child(3) { animation-delay: 0.28s; }
-      .figure.fly .shape { transform: rotate(var(--aim, 0deg)); }
       .figure.tap .shape { animation: figure-press 0.5s ease-in-out; }
       .figure.type .shape { animation: figure-blink 0.8s ease-in-out infinite; }
       .figure.read .shape { animation: figure-search 1.6s ease-in-out infinite; }

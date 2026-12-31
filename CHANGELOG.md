@@ -7,6 +7,22 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Changed
+
+- See what an agent is doing: a card on the page says what it does now, what it did last
+  and how long it has been at work. It stays in place, moves out of the way of what the
+  agent uses, and turns see-through under your pointer. Claude Code's own words show there
+  too when you gave it the task in Circle.
+- An agent's pointer shows only where the agent clicks and types, and what it uses gets an
+  outline. It no longer wanders around the page.
+- The sidebar says what the agent did last, also while you're in another tab.
+
+### Fixed
+
+- Agents click the right place on pages that scroll smoothly.
+- What an agent does also shows on sites with strict security rules, and on top of a page's
+  dialogs.
+
 ## [0.9.0] - 2026-12-31
 
 ### Added

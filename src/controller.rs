@@ -3523,6 +3523,7 @@ impl Controller {
             self.split = None;
         }
         self.end_backstage(&shown);
+        self.agent_is_seen(&shown);
         self.sync_guards();
         self.make_troubles(&shown);
         self.layout_pages();
@@ -5923,7 +5924,7 @@ mod trouble_ui;
 mod usage_ui;
 mod viewer_ui;
 pub use agent_ui::{
-    Turn, WATCH_CALL, agent_default_tab, agent_may_show, agent_news, agent_pointer_does,
+    Act, Turn, WATCH_CALL, agent_begins, agent_default_tab, agent_ends, agent_may_show, agent_news,
     agent_pointer_shows, agent_points_at, agent_tab_loads, agent_tab_was_closed, agent_told_away,
     agent_turn, agent_uses, agent_was_held,
 };

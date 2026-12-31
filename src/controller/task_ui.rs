@@ -168,13 +168,21 @@ impl Controller {
         match event {
             Event::Session(id) => self.task.session = Some(id),
             Event::Step(step) => self.task.step = step,
+            Event::Says(text) => {
+                self.task.step.clone_from(&text);
+                self.agent_says(text);
+            }
             Event::Done(ok, text) => self.end_task(ok, text),
         }
         self.ui_dirty = true;
     }
 
     fn end_task(&mut self, ok: bool, text: String) {
-        self.pointer_parts(Some(if ok { "done" } else { "oops" }));
+        self.pointer_parts(Some(if ok {
+            ("done", "Done")
+        } else {
+            ("oops", "It didn't work")
+        }));
         self.task.running = None;
         self.task.answer = Some((ok, text));
         crate::remote::set_task_access(false);

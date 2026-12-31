@@ -10,7 +10,7 @@
 //! more (see `controller/agent_ui.rs`).
 
 use crate::{
-    controller::{self, Turn},
+    controller::{self, Act, Turn},
     model::TabId,
     remote::{self, Session, call_on_ui},
     review,
@@ -183,9 +183,11 @@ pub fn handle(command: &str, args: &Value) -> Result<Value, String> {
     {
         return Err(stepped_in(tab, &news));
     }
-    let result = run_command(command, args);
+    let mut did = None;
+    let result = run_command(command, args, &mut did);
+    call_on_ui(move || controller::agent_ends(did))?;
     if let (Some(tab), Err(_)) = (tab, &result) {
-        pointer(tab, "oops", None, 1500, 0)?;
+        begin(tab, brief("oops", "That didn't work", 1800), 0)?;
     }
     let mut result = result?;
     if let Some(object) = result.as_object_mut()
@@ -310,7 +312,8 @@ fn stepped_in(tab: TabId, news: &Value) -> String {
     )
 }
 
-fn run_command(command: &str, args: &Value) -> Result<Value, String> {
+/// `did` gets what the person may want to know was done, in a few words.
+fn run_command(command: &str, args: &Value, did: &mut Option<String>) -> Result<Value, String> {
     match command {
         "help" => Ok(json!(
             COMMANDS
@@ -326,10 +329,13 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let show = !background && call_on_ui(|| controller::agent_may_show(false))?;
+            let place = place(&url);
             let tab = call_on_ui(move || controller::agent_open(&url, !show))??;
             if !background {
                 call_on_ui(move || controller::agent_uses(tab, false))?;
+                begin(tab, long("load", format!("Opening {place}")), 0)?;
                 wait_for_load(tab)?;
+                *did = Some(format!("Opened {place}"));
             }
             Ok(json!({ "tab": tab }))
         }
@@ -351,23 +357,28 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
         "navigate" => {
             let tab = tab_arg(args)?;
             let url = str_arg(args, "url")?;
-            pointer(tab, "load", None, 15_000, LOAD_LEAD)?;
+            let place = place(&url);
+            begin(tab, long("load", format!("Opening {place}")), LOAD_LEAD)?;
             call_on_ui(move || controller::agent_navigate(tab, &url))??;
             wait_for_load(tab)?;
-            pointer_thinks(tab)?;
+            *did = Some(format!("Opened {place}"));
             page_info(tab)
         }
         "back" | "forward" | "reload" => {
             let tab = tab_arg(args)?;
-            let expression = match command {
-                "back" => "history.back()",
-                "forward" => "history.forward()",
-                _ => "location.reload()",
+            let (expression, doing, done) = match command {
+                "back" => ("history.back()", "Going back", "Went back"),
+                "forward" => ("history.forward()", "Going forward", "Went forward"),
+                _ => (
+                    "location.reload()",
+                    "Reloading the page",
+                    "Reloaded the page",
+                ),
             };
-            pointer(tab, "load", None, 15_000, LOAD_LEAD)?;
+            begin(tab, long("load", doing), LOAD_LEAD)?;
             evaluate(tab, expression)?;
             wait_for_load(tab)?;
-            pointer_thinks(tab)?;
+            *did = Some(done.into());
             page_info(tab)
         }
         "read" => {
@@ -376,12 +387,18 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
                 .get("max_chars")
                 .and_then(Value::as_u64)
                 .unwrap_or(20_000);
-            pointer(tab, "read", None, 1800, 0)?;
+            begin(tab, brief("read", "Reading the page", 1800), 0)?;
             evaluate(tab, &format!("({READ_JS})({max})"))
         }
         "snapshot" => {
             let tab = tab_arg(args)?;
-            pointer(tab, "read", None, 1800, 0)?;
+            let doing = match args.get("filter").and_then(Value::as_str) {
+                Some(filter) if !filter.trim().is_empty() => {
+                    format!("Looking for {}", quoted(filter))
+                }
+                _ => "Looking over the page".into(),
+            };
+            begin(tab, brief("read", doing, 1800), 0)?;
             let options = json!({
                 "max": args.get("max").and_then(Value::as_u64).unwrap_or(400),
                 "visible": args.get("visible").and_then(Value::as_bool).unwrap_or(false),
@@ -393,10 +410,18 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             let tab = shown_tab(args)?;
             let target = element_target(args)?;
             let mut session = open_session(tab)?;
-            let point = element_center(&mut session, &target)?;
+            let spot = find(&mut session, &target)?;
             // A click as the pointer's tip comes down.
-            pointer(tab, "tap", Some(point), 500, 550)?;
-            click_at(&mut session, point)?;
+            let spot = go_to(
+                &mut session,
+                "tap",
+                ("Clicking", "Clicked"),
+                &target,
+                spot,
+                550,
+            )?;
+            click_at(&mut session, spot.point)?;
+            *did = Some(spot.say("Clicked"));
             sleep(Duration::from_millis(300));
             drop(session);
             page_info(tab)
@@ -408,12 +433,23 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             let submit = args.get("submit").and_then(Value::as_bool).unwrap_or(false);
             let mut session = open_session(tab)?;
             if let Ok(target) = element_target(args) {
-                let point = element_center(&mut session, &target)?;
-                pointer(tab, "type", Some(point), 1200, 350)?;
-                click_at(&mut session, point)?;
+                let spot = find(&mut session, &target)?;
+                let spot = go_to(
+                    &mut session,
+                    "type",
+                    ("Typing in", "Typed in"),
+                    &target,
+                    spot,
+                    350,
+                )?;
+                click_at(&mut session, spot.point)?;
                 if clear {
                     run(&mut session, &format!("({CLEAR_JS})({})", json!(target)))?;
                 }
+                *did = Some(spot.say("Typed in"));
+            } else {
+                begin(tab, on_focus("Typing"), 0)?;
+                *did = Some("Typed".into());
             }
             input(&mut session, "Input.insertText", json!({ "text": text }))?;
             if submit {
@@ -429,9 +465,10 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
         "press" => {
             let tab = shown_tab(args)?;
             let key = str_arg(args, "key")?;
-            pointer(tab, "type", None, 700, 0)?;
+            begin(tab, on_focus(&format!("Pressing {key}")), 0)?;
             let mut session = open_session(tab)?;
             press_key(&mut session, &key)?;
+            *did = Some(format!("Pressed {key}"));
             Ok(json!({ "pressed": key }))
         }
         "scroll" => {
@@ -442,8 +479,12 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             } else {
                 1
             };
-            let clip = if sign < 0 { "rise" } else { "scroll" };
-            pointer(tab, clip, None, 1000, 0)?;
+            let (clip, doing) = if sign < 0 {
+                ("rise", "Scrolling up")
+            } else {
+                ("scroll", "Scrolling down")
+            };
+            begin(tab, brief(clip, doing, 1000), 0)?;
             evaluate(
                 tab,
                 &format!(
@@ -471,12 +512,13 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
                 _ => return Err("give text or selector".into()),
             };
             if evaluate(tab, &check)? != json!(true) {
-                pointer(tab, "load", None, timeout.as_millis() as u32, 0)?;
+                let what = args.get("text").and_then(Value::as_str);
+                let what = what.map_or("the page".into(), quoted);
+                begin(tab, long("load", format!("Waiting for {what}")), 0)?;
             }
             let start = Instant::now();
             while start.elapsed() < timeout {
                 if evaluate(tab, &check)? == json!(true) {
-                    pointer_thinks(tab)?;
                     return Ok(json!({ "found": true }));
                 }
                 sleep(Duration::from_millis(250));
@@ -495,7 +537,7 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
             );
             pointer_shows(tab, true);
             let result = result?;
-            pointer(tab, "look", None, 1000, 0)?;
+            begin(tab, brief("look", "Took a picture of the page", 1200), 0)?;
             Ok(
                 json!({ "mime": "image/png", "data": result.get("data").cloned().unwrap_or_default() }),
             )
@@ -503,30 +545,101 @@ fn run_command(command: &str, args: &Value) -> Result<Value, String> {
         "eval" => {
             let tab = tab_arg(args)?;
             let expression = str_arg(args, "expression")?;
+            begin(
+                tab,
+                brief("script", "Running a script on the page", 1200),
+                0,
+            )?;
             evaluate(tab, &expression)
         }
         _ => Err(format!("unknown command '{command}'")),
     }
 }
 
-/// Has the pointer act it out for whoever is looking, and gives it `lead`
-/// milliseconds to get there first.
-fn pointer(
-    tab: TabId,
-    clip: &'static str,
-    at: Option<(f64, f64)>,
-    ms: u32,
-    lead: u64,
-) -> Result<(), String> {
-    if call_on_ui(move || controller::agent_pointer_does(tab, clip, at, ms))? {
+/// Shows whoever is looking what the agent begins to do, and gives them `lead`
+/// milliseconds to see it first. Says whether anyone is.
+fn begin(tab: TabId, act: Act, lead: u64) -> Result<bool, String> {
+    let seen = call_on_ui(move || controller::agent_begins(tab, act))?;
+    if seen {
         sleep(Duration::from_millis(lead));
     }
-    Ok(())
+    Ok(seen)
 }
 
-/// Ends what the pointer was showing.
-fn pointer_thinks(tab: TabId) -> Result<(), String> {
-    pointer(tab, "think", None, 1, 0)
+/// Something that takes no time, shown for `ms` so it can be read.
+fn brief(clip: &'static str, text: impl Into<String>, ms: u32) -> Act {
+    Act {
+        ms: Some(ms),
+        ..long(clip, text)
+    }
+}
+
+/// Something shown until the command is done.
+fn long(clip: &'static str, text: impl Into<String>) -> Act {
+    Act {
+        clip,
+        text: text.into(),
+        ..Act::default()
+    }
+}
+
+/// Keys go to the element with the focus.
+fn on_focus(text: &str) -> Act {
+    Act {
+        target: Some(":focus".into()),
+        ..brief("type", text, 900)
+    }
+}
+
+/// Shows the agent going to an element. Returns where that is by the time it
+/// gets there: pages move while they load.
+fn go_to(
+    session: &mut Session,
+    clip: &'static str,
+    (doing, done): (&str, &str),
+    target: &str,
+    spot: Spot,
+    lead: u64,
+) -> Result<Spot, String> {
+    let act = Act {
+        target: Some(target.to_owned()),
+        x: Some(spot.point.0),
+        y: Some(spot.point.1),
+        done: Some(spot.say(done)),
+        ..brief(clip, spot.say(doing), 900)
+    };
+    if begin(session.tab(), act, lead)? {
+        return Ok(find(session, target).unwrap_or(spot));
+    }
+    Ok(spot)
+}
+
+/// Something from a page or the agent, short enough to show.
+fn quoted(text: &str) -> String {
+    const MOST: usize = 40;
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= MOST {
+        return format!("“{text}”");
+    }
+    let start: String = text.chars().take(MOST).collect();
+    format!("“{}…”", start.trim_end())
+}
+
+/// What to call an address or a search: its site, or what's searched for.
+fn place(input: &str) -> String {
+    let input = input.trim();
+    let site = |url: &str| {
+        let url = url::Url::parse(url).ok()?;
+        let host = url.host_str()?;
+        Some(host.strip_prefix("www.").unwrap_or(host).to_owned())
+    };
+    if input.contains("://") {
+        return site(input).unwrap_or_else(|| "a page".into());
+    }
+    if input.contains(char::is_whitespace) || !input.contains(['.', ':']) {
+        return quoted(input);
+    }
+    site(&format!("https://{input}")).unwrap_or_else(|| "a page".into())
 }
 
 /// Hides the pointer, or shows it again, and waits until that's done. (Nothing
@@ -651,16 +764,33 @@ fn wait_for_load(tab: TabId) -> Result<(), String> {
     Ok(()) // Slow pages are still usable; the agent can wait_for content.
 }
 
-fn element_center(session: &mut Session, selector: &str) -> Result<(f64, f64), String> {
-    let point = run(session, &format!("({CENTER_JS})({})", json!(selector)))?;
-    match (
-        point.get("x").and_then(Value::as_f64),
-        point.get("y").and_then(Value::as_f64),
-    ) {
-        (Some(x), Some(y)) => Ok((x, y)),
-        _ => Err(point
-            .get("error")
-            .and_then(Value::as_str)
+/// Where an element is, and what it's called on the page.
+struct Spot {
+    point: (f64, f64),
+    label: String,
+}
+
+impl Spot {
+    /// Such as: Clicked “Sign in”.
+    fn say(&self, what: &str) -> String {
+        match self.label.trim() {
+            "" if what.ends_with(" in") => format!("{what} a field"),
+            "" => what.to_owned(),
+            label => format!("{what} {}", quoted(label)),
+        }
+    }
+}
+
+/// Brings an element into view.
+fn find(session: &mut Session, selector: &str) -> Result<Spot, String> {
+    let found = run(session, &format!("({FIND_JS})({})", json!(selector)))?;
+    match (found["x"].as_f64(), found["y"].as_f64()) {
+        (Some(x), Some(y)) => Ok(Spot {
+            point: (x, y),
+            label: found["label"].as_str().unwrap_or_default().to_owned(),
+        }),
+        _ => Err(found["error"]
+            .as_str()
             .unwrap_or("element not found; take a new snapshot")
             .to_owned()),
     }
@@ -757,12 +887,20 @@ const SNAPSHOT_JS: &str = r#"({ max, visible, filter }) => {
   return { url: location.href, title: document.title, total, truncated: total > out.length, elements: out };
 }"#;
 
-const CENTER_JS: &str = r#"(selector) => {
+const FIND_JS: &str = r#"(selector) => {
   const el = document.querySelector(selector);
   if (!el) return { error: "element not found; take a new snapshot" };
-  el.scrollIntoView({ block: "center", inline: "center" });
+  // At once, also where the page scrolls smoothly: it is measured next.
+  el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
   const r = el.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const button = /^(button|submit|reset)$/.test(el.type);
+  // What a field holds is never its name.
+  const field = el.isContentEditable || (el.matches("input,textarea,select,[role=textbox]") && !button);
+  const by = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => (id && document.getElementById(id)?.textContent) || "").join(" ").trim();
+  const label = by || el.getAttribute("aria-label") || (field
+    ? el.labels?.[0]?.innerText || el.placeholder || el.title || el.name
+    : el.innerText?.trim() || (button && el.value) || el.title || el.getAttribute("alt") || el.querySelector("img[alt]")?.alt || el.querySelector("svg title")?.textContent);
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, label: String(label || "").slice(0, 200) };
 }"#;
 
 const CLEAR_JS: &str = r#"(selector) => {
@@ -795,6 +933,23 @@ mod tests {
         );
         assert_eq!(element_target(&json!({ "selector": "#q" })).unwrap(), "#q");
         assert!(element_target(&json!({})).is_err());
+    }
+
+    #[test]
+    fn says_what_it_does() {
+        assert_eq!(quoted(" Sign \n in "), "“Sign in”");
+        assert_eq!(quoted(&"a".repeat(60)), format!("“{}…”", "a".repeat(40)));
+        assert_eq!(place("https://www.example.com/a?b"), "example.com");
+        assert_eq!(place("example.com/a"), "example.com");
+        assert_eq!(place("localhost:3000"), "localhost");
+        assert_eq!(place("cheap flights"), "“cheap flights”");
+        let spot = |label: &str| Spot {
+            point: (0.0, 0.0),
+            label: label.into(),
+        };
+        assert_eq!(spot("Email").say("Typing in"), "Typing in “Email”");
+        assert_eq!(spot("").say("Typing in"), "Typing in a field");
+        assert_eq!(spot(" ").say("Clicked"), "Clicked");
     }
 
     #[test]
