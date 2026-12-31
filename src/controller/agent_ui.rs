@@ -756,6 +756,8 @@ pub fn agent_ends(did: Option<String>) {
         c.company.act = None;
         if did.is_some() {
             c.company.did = did;
+            // It said what it was about to do, and that's done now.
+            c.company.says = None;
             c.ui_dirty = true;
         }
         c.pointer_mood();

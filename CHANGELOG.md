@@ -12,6 +12,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - On macOS, Circle no longer leaves a copy of itself behind, hundreds of megabytes each,
   when it crashes or is forced to quit. Copies left by earlier versions are removed the next
   time it starts.
+- The card that says what an agent is doing no longer says that it is about to do
+  something it has just done.
 
 ## [0.10.0] - 2026-12-31
 
