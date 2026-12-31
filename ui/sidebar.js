@@ -279,30 +279,34 @@
     const agent = state.agent;
     const says = {
       here: ["Agent in control", ""],
-      waiting: ["Agent waits for you", "Go ahead, it goes on when you're done"],
+      waiting: ["Your turn", "The agent goes on when you're done"],
       elsewhere: ["Agent at work", agent.tab ? `In “${agent.tab}”` : ""],
-      review: ["Waiting for your review", agent.review || ""],
-      paused: ["Agent on hold", "Continue when you're done"],
+      review: ["Ready for review", `“${agent.review}”, ${agent.review_files === 1 ? "1 file" : `${agent.review_files} files`}`],
+      paused: ["On hold", "It checks what you did when you continue"],
     }[agent.state] || ["Agent in control", ""];
+    if (agent.state !== "review") reviewLater = null;
     const hold = '<button data-agent="pause_agent" title="Do something yourself first: the agent waits until you press Continue">Hold</button>';
     const agentButtons = {
       waiting: `<button data-agent="continue_agent" title="You're done: let the agent go on">Continue</button>${hold}`,
-      elsewhere: '<button data-agent="show_agent_tab" title="Go to the agent\'s tab">Show</button>' + hold,
-      review: '<button data-agent="show_review" title="Go to the changes">Show</button>',
+      review: `<button data-agent="show_review" title="Go to the changes">Review changes</button>${reviewLater === agent.review ? "" : '<button data-review-later title="The agent waits. This stays one click away">Later</button>'}`,
       paused: '<button data-agent="continue_agent" title="Let the agent go on, and hear what you did in its tabs">Continue</button>',
     }[agent.state] || hold;
     if (agent.task && (agent.state === "here" || agent.state === "elsewhere")) {
       [says[0], says[1]] = [agent.task.title, agent.task.step];
     }
     const figure = agent.pointer && ["elsewhere", "waiting", "paused", "review"].includes(agent.state);
+    // What needs the person stands out; the rest is quiet.
+    $("agent").classList.toggle("you", agent.state === "waiting" || agent.state === "review");
+    const text = `<b class="ellipsis" title="${circle.esc(says[0])}">${circle.esc(says[0])}</b>${says[1] ? `<small>${circle.esc(says[1])}</small>` : ""}`;
+    const stop = agent.state === "review" && reviewLater !== agent.review ? "" : `<button data-agent="stop_agent" title="${agent.task ? "End this task" : "Turn off agent control"}">Stop</button>`;
     circle.html($("agent"), agent.enabled && agent.active
-      ? `${figure ? `<span class="bot">${agentFigure.svg({ waiting: "wait", paused: "rest", review: "read" }[agent.state] || "think")}</span>` : `<span class="pulse ${circle.esc(agent.state)}"></span>`}<span class="grow"><b class="ellipsis" title="${circle.esc(says[0])}">${circle.esc(says[0])}</b>${says[1] ? `<small class="ellipsis">${circle.esc(says[1])}</small>` : ""}</span><span class="buttons">${agentButtons}<button data-agent="stop_agent" title="${agent.task ? "End this task" : "Turn off agent control"}">Stop</button></span>`
+      ? `${figure ? `<span class="bot">${agentFigure.svg({ waiting: "wait", paused: "rest", review: "read" }[agent.state] || "think")}</span>` : `<span class="pulse ${circle.esc(agent.state)}"></span>`}${agent.state === "elsewhere" ? `<button class="grow go" data-agent="show_agent_tab" title="Go to the agent's tab">${text}</button>` : `<span class="grow">${text}</span>`}<span class="buttons">${agentButtons}${stop}</span>`
       : "");
 
     // What came of the last task.
     const done = state.task;
     circle.html($("task"), done
-      ? `<b class="ellipsis" title="${circle.esc(done.title)}">${circle.esc(done.title)}</b><button class="x" data-agent="dismiss_task" title="Close" aria-label="Close">${X_ICON}</button><p class="${done.ok ? "" : "bad"}">${circle.esc(done.text)}</p><span class="buttons">${done.reply ? '<button data-agent="reply_task">Reply</button>' : ""}<button data-agent="copy_task">Copy</button></span>`
+      ? `<b class="ellipsis" title="${circle.esc(done.title)}">${done.ok ? "Done" : done.text === "Stopped." ? "Stopped" : "It didn't work"}</b><button class="x" data-agent="dismiss_task" title="Close" aria-label="Close">${X_ICON}</button><p>${circle.esc(done.text === "Stopped." ? done.title : done.text)}</p><span class="buttons">${done.text === "Stopped." ? "" : '<button data-agent="read_answer">Read the answer</button>'}${done.reply ? '<button data-agent="reply_task">Reply</button>' : ""}</span>`
       : "");
 
     // A recording in progress, with its running time.
@@ -463,6 +467,11 @@
   );
 
   document.addEventListener("click", (event) => {
+    if (event.target.closest("[data-review-later]")) {
+      reviewLater = state.agent.review;
+      trayOpen = false;
+      return circle.render(state);
+    }
     const agentButton = event.target.closest("[data-agent]");
     if (agentButton) return circle.action(agentButton.dataset.agent);
     if (event.target.closest("[data-end-private]")) return circle.action("end_private");
@@ -767,9 +776,11 @@
   // One notice at a time, the one that needs the person first, so the tabs
   // keep their room. A line under it names the others and shows them.
   let trayOpen = false;
+  // The review the person put off: it waits behind that line.
+  let reviewLater = null;
   const NOTICES = [
     ["recording", "Recording", () => state.record_prompt && !state.recording],
-    ["agent", "Agent", () => ["waiting", "review", "paused"].includes(state.agent.state)],
+    ["agent", "Agent", () => ["waiting", "review", "paused"].includes(state.agent.state) && !putOff("agent")],
     ["recording", "Recording", () => true],
     ["bugrec", "Bug report", () => true],
     ["task", "Answer", () => true],
@@ -777,17 +788,20 @@
     ["dlprog", "Download", () => true],
     ["update", "Update", () => true],
   ];
+  const putOff = (id) => id === "agent" && state.agent.state === "review" && reviewLater === state.agent.review;
   function arrangeTray() {
     const shown = new Map();
     for (const [id, name, when] of NOTICES) if ($(id).firstChild && !shown.has(id) && when()) shown.set(id, name);
-    const [first, ...rest] = shown.keys();
+    const first = [...shown.keys()].find((id) => !putOff(id));
+    const rest = [...shown.keys()].filter((id) => id !== first);
+    if (putOff("agent") && shown.has("agent")) shown.set("agent", "Review");
     if (!rest.length) trayOpen = false;
     for (const id of shown.keys()) $(id).classList.toggle("tucked", id !== first && !trayOpen);
     const more = $("tray-more");
     more.hidden = !rest.length;
     more.setAttribute("aria-expanded", String(trayOpen));
     more.classList.toggle("live", !trayOpen && rest.includes("recording"));
-    more.textContent = trayOpen ? "Show only one" : `Also: ${rest.map((id) => shown.get(id).toLowerCase()).join(", ")}`;
+    more.textContent = trayOpen ? (first ? "Show only one" : "Hide") : `${first ? "Also" : "Later"}: ${rest.map((id) => shown.get(id).toLowerCase()).join(", ")}`;
   }
   $("tray-more").addEventListener("click", () => {
     trayOpen = !trayOpen;

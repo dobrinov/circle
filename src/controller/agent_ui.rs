@@ -302,7 +302,8 @@ impl Controller {
             "active": active || company.paused || self.task_runs(),
             "state": state,
             "pointer": self.session.agent_pointer,
-            "review": review.map(|(_, title)| title),
+            "review": review.as_ref().map(|r| &r.title),
+            "review_files": review.as_ref().map(|r| r.files),
             "tab": company.tab.and_then(|t| self.session.tab(t)).map(|t| t.display_title()),
         })
     }

@@ -16,6 +16,7 @@
   let round = 0;
   let drafts = []; // comments being written
   let nextDraft = 1;
+  let ending = null; // the answer being given: "approved" or "changes_requested"
   let split = false;
   const folded = new Map(); // by path, once the person chose
   try { split = localStorage.getItem("review-view") === "two"; } catch {}
@@ -333,6 +334,7 @@ doc/
   };
   const ready = (name) => ({ name, ready: name, patterns: READY[name], use: "" });
   let filters = Object.keys(READY).map(ready); // use: "only" shows its files, "hide" hides them
+  let managing = false; // the list of filters to change, not what to show
   let editing = null; // { at, name, patterns }
   let shown = new Set(); // paths
 
@@ -389,25 +391,49 @@ doc/
       $("filters").innerHTML = `<div id="edit"><input id="f-name" placeholder="Name" maxlength="40" aria-label="Filter name" value="${esc(editing.name)}">
         <textarea id="f-patterns" spellcheck="false" aria-label="Patterns" placeholder="db/&#10;*.sql&#10;app/api/**&#10;!*.lock">${esc(editing.patterns)}</textarea>
         <p id="matches">${line}</p><p>One per line. <code>db/</code> is a folder anywhere, <code>*.sql</code> a file name, <code>app/api/**</code> a path from the top. <code>!</code> makes an exception.</p>
-        ${missing().length && editing.at < 0 ? `<button data-filter="ready">Bring back: ${esc(missing().join(", "))}</button>` : ""}<div class="row">${READY[filters[editing.at]?.ready] ? '<button class="quiet" data-filter="reset" title="Back to how it came with Circle">Reset</button>' : ""}${editing.at >= 0 ? '<button class="quiet" data-filter="delete">Delete</button>' : ""}<span class="grow"></span><button class="button" data-filter="cancel">Cancel</button><button class="button primary" data-filter="save"${editing.name.trim() && editing.patterns.trim() ? "" : " disabled"}>Save</button></div></div>`;
+        <div class="row">${READY[filters[editing.at]?.ready] ? '<button class="quiet" data-filter="reset" title="Back to how it came with Circle">Reset</button>' : ""}${editing.at >= 0 ? '<button class="quiet" data-filter="delete">Delete</button>' : ""}<span class="grow"></span><button class="button" data-filter="cancel">Cancel</button><button class="button primary" data-filter="save"${editing.name.trim() && editing.patterns.trim() ? "" : " disabled"}>Save</button></div></div>`;
       $("f-name").focus();
       return;
     }
-    const used = filters.some((f) => f.use);
-    $("filters").innerHTML = `<h2><span>Filters</span>${used ? '<button data-filter="clear">Show all</button>' : ""}<button data-filter="new" title="New filter">New</button></h2>`
-      + filters.map((f, i) => {
-          const n = matches(f.patterns);
-          return `<div class="filter ${esc(f.use)}${n ? "" : " none"}" data-at="${i}"><button class="use" data-filter="only" aria-pressed="${f.use === "only"}" title="Show only these files"><span>${esc(f.name)}</span><small>${n}</small></button><button class="small" data-filter="edit" aria-label="Edit ${esc(f.name)}">Edit</button><button class="small off" data-filter="hide" aria-pressed="${f.use === "hide"}" aria-label="Hide ${esc(f.name)}">${f.use === "hide" ? "Hidden" : "Hide"}</button></div>`;
-        }).join("");
+    if (managing) {
+      $("filters").innerHTML = `<h2><span>Filters</span><button data-filter="done">Done</button></h2>`
+        + filters.map((f, i) => `<button data-at="${i}" data-filter="edit" title="Edit ${esc(f.name)}"><span class="name"><b>${esc(f.name)}</b></span><small>${matches(f.patterns)}</small></button>`).join("")
+        + `<button class="more" data-filter="new">New filter</button>`
+        + (missing().length ? `<button class="more" data-filter="ready">Bring back ${esc(missing().join(", "))}</button>` : "");
+      return;
+    }
+    const rows = filters.map((f, i) => {
+      const n = matches(f.patterns);
+      // One without files here says nothing, unless it hides all the others.
+      if (!n && f.use !== "only") return "";
+      return `<div class="show" data-at="${i}"><label><input type="checkbox" data-filter="flip"${ticked(f) ? " checked" : ""} /><span>${esc(f.name)}</span></label><button data-filter="only" title="Show only these files" aria-label="Show only ${esc(f.name)}">Only</button><small>${n}</small></div>`;
+    }).join("");
+    const html = `<h2><span>Show</span>${shown.size < files.length ? '<button data-filter="clear">Show all</button>' : ""}</h2>${rows}<button class="more" data-filter="manage">Edit filters</button>`;
+    // The box that was just ticked keeps the keyboard.
+    const at = document.activeElement?.closest?.("#filters [data-at]")?.dataset.at;
+    $("filters").innerHTML = html;
+    if (at) $("filters").querySelector(`[data-at="${at}"] input`)?.focus();
+  }
+
+  // A tick means its files show. With "only", those are the only ones.
+  const onlySome = () => filters.some((f) => f.use === "only");
+  const ticked = (f) => (onlySome() ? f.use === "only" : f.use !== "hide");
+  function flip(at) {
+    const only = onlySome();
+    const next = filters.map((f, i) => (i !== at ? f : { ...f, use: only ? (f.use === "only" ? "" : "only") : f.use === "hide" ? "" : "hide" }));
+    // The last tick is gone: nothing they match shows.
+    if (only && !next.some((f) => f.use === "only")) return next.map((f) => ({ ...f, use: "hide" }));
+    return next;
   }
 
   $("filters").addEventListener("click", (e) => {
     const what = e.target.closest("[data-filter]")?.dataset.filter;
     if (!what) return;
     const at = +(e.target.closest("[data-at]")?.dataset.at ?? -1);
-    const use = (kind) => filters.map((f, i) => (i === at ? { ...f, use: f.use === kind ? "" : kind } : f));
     switch (what) {
-      case "only": case "hide": filtersFrom(use(what)); break;
+      case "flip": filtersFrom(flip(at)); break;
+      case "only": filtersFrom(filters.map((f, i) => ({ ...f, use: i === at ? "only" : "" }))); break;
+      case "manage": case "done": managing = what === "manage"; drawFilters(); break;
       case "clear": filtersFrom(filters.map((f) => ({ ...f, use: "" }))); break;
       case "ready": editing = null; filtersFrom([...filters, ...missing().map(ready)]); break;
       case "reset": editing.patterns = $("f-patterns").value = READY[filters[editing.at].ready]; drawFilters(); break;
@@ -630,7 +656,7 @@ doc/
     const sums = `${file.plus ? `<span class="plus">+${file.plus}</span>` : ""} ${file.minus ? `<span class="minus">−${file.minus}</span>` : ""}`;
     return `<div class="head"><button class="fold" data-do="fold" aria-expanded="${!isShut(file)}">${CHEVRON}<span class="path" title="${esc(file.path)}">${file.from ? `${esc(file.from)} → ` : ""}${esc(file.path)}</span>${file.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}<span>${sums}</span></button>
       <button class="quiet" data-do="file-comment">Comment</button>
-      <label><input type="checkbox" data-do="viewed"${state.viewed.includes(file.path) ? " checked" : ""}> Viewed</label></div>${body(file)}`;
+      <label><input type="checkbox" data-do="viewed"${state.viewed.includes(file.path) ? " checked" : ""}> Looked at</label></div>${body(file)}`;
   }
 
   function drawFile(index) {
@@ -659,14 +685,20 @@ doc/
     document.title = `Review: ${state.title}`;
     document.querySelector("h1").textContent = state.title;
     const sum = (k) => files.reduce((all, f) => all + (shown.has(f.path) ? f[k] : 0), 0);
-    $("sum").innerHTML = `${shown.size < files.length ? `${shown.size} of ` : ""}${files.length === 1 ? "1 file" : `${files.length} files`} <span class="plus">+${sum("plus")}</span> <span class="minus">−${sum("minus")}</span>${round > 1 ? ` · round ${round}` : ""} · ${state.viewed.length} viewed${state.folder ? ` · ${esc(state.folder)}` : ""}`;
+    $("sum").innerHTML = `${state.viewed.length} of ${files.length === 1 ? "1 file" : `${files.length} files`} looked at${shown.size < files.length ? `, ${files.length - shown.size} hidden` : ""} · <span class="plus">+${sum("plus")}</span> <span class="minus">−${sum("minus")}</span>${round > 1 ? ` · round ${round}` : ""}${state.folder ? ` · ${esc(state.folder)}` : ""}`;
     for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", (b.dataset.view === "two") === split);
-    const open = $("open-finish");
-    open.disabled = !!state.verdict;
-    open.textContent = state.verdict ? (state.verdict === "approved" ? "Approved" : "Sent") : n ? `Finish review (${n})` : "Finish review";
-    $("count").textContent = n ? `${comments} will go to the agent.` : "No comments yet.";
-    $("finish").querySelector('[data-send="changes_requested"]').disabled = !n && !$("note").value.trim();
-    if (state.verdict) $("finish").hidden = true;
+    for (const b of document.querySelectorAll("[data-end]")) {
+      b.hidden = !!state.verdict;
+      if (b.dataset.end === "changes_requested") b.textContent = n ? `Ask for changes (${n})` : "Ask for changes";
+    }
+    $("ended").hidden = !state.verdict;
+    $("ended").textContent = state.verdict === "approved" ? "Approved" : "Sent to the agent";
+    const approve = ending === "approved";
+    $("count").textContent = n ? `${comments} will go ${approve ? "along" : "to the agent"}.` : approve ? "The agent goes on with these changes." : "Say what should change, here or on the lines.";
+    $("note").placeholder = approve || n ? "Anything else? (optional)" : "What should change?";
+    $("send").textContent = approve ? "Approve" : "Ask for changes";
+    $("send").disabled = !approve && !n && !$("note").value.trim();
+    if (state.verdict) finish(null);
     const away = files.length - shown.size;
     $("unseen").hidden = !away;
     $("unseen").textContent = `${away === 1 ? "1 file is" : `${away} files are`} hidden by your filters. The agent will hear that you didn't see ${away === 1 ? "it" : "them"}.`;
@@ -681,7 +713,7 @@ doc/
     const gone = state.threads.filter((t) => !files.some((f) => f.path === t.file));
     const html = banner
       + (state.note ? `<div class="banner">${rich(state.note)}</div>` : "")
-      + (shown.size ? "" : '<div class="nothing">Your filters hide every file here. Choose “Show all” to see them.</div>')
+      + (shown.size ? "" : '<div class="nothing">Every file is hidden. Tick something on the left.</div>')
       + (gone.length ? `<div class="file"><div class="talk"><p>On files that aren't changed any more:</p>${gone.map((t) => thread(t, true)).join("")}</div></div>` : "");
     if ($("top").dataset.html !== html) { $("top").innerHTML = html; $("top").dataset.html = html; }
   }
@@ -745,7 +777,8 @@ doc/
       if (fresh || JSON.stringify(state.threads) !== talks) draw();
       else drawTop();
     } catch {
-      $("page").hidden = document.querySelector("header").hidden = $("finish").hidden = true;
+      finish(null);
+      $("page").hidden = document.querySelector("header").hidden = true;
       $("empty").hidden = false;
       $("empty").textContent = "This review has ended. Ask the agent to show you its changes again.";
       state = null;
@@ -891,7 +924,8 @@ doc/
       return;
     }
     if (e.key === "Escape" && e.target.closest?.("#edit")) { editing = null; return drawFilters(); }
-    if (e.key === "Escape" && !$("finish").hidden) return finish(false);
+    if (e.key === "Escape" && ending) return finish(null);
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target.id === "note") { e.preventDefault(); return $("send").click(); }
     if (!state || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.("input, textarea")) return;
     if (e.key === "j" || e.key === "k") step(e.key === "j" ? 1 : -1);
   });
@@ -936,16 +970,21 @@ doc/
 
   // ----- The end -----
 
-  function finish(open) {
-    $("finish").hidden = !open;
-    $("open-finish").setAttribute("aria-expanded", open);
-    if (open) $("note").focus();
+  function finish(verdict) {
+    if (ending === verdict) return;
+    ending = verdict;
+    $("finish").hidden = !verdict;
+    for (const b of document.querySelectorAll("[data-end]")) b.setAttribute("aria-expanded", b.dataset.end === verdict);
+    if (!verdict) return;
+    drawTop();
+    $("note").focus();
   }
-  $("open-finish").addEventListener("click", () => finish($("finish").hidden));
-  document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#finish, #open-finish")) finish(false); });
+  for (const b of document.querySelectorAll("[data-end]")) b.addEventListener("click", () => finish(ending === b.dataset.end ? null : b.dataset.end));
+  $("not-yet").addEventListener("click", () => finish(null));
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#finish, [data-end]")) finish(null); });
   let sent = null;
-  $("finish").addEventListener("click", async (e) => {
-    const verdict = e.target.dataset.send;
+  $("send").addEventListener("click", async () => {
+    const verdict = ending;
     if (!verdict) return;
     // What is still being written goes too.
     for (const d of [...drafts]) if (d.text.trim() && !(await save(d))) return;

@@ -427,14 +427,24 @@ pub fn page(id: &str, ask: Option<Ask>, has: u32) -> Result<Value, String> {
     Ok(review.json(has))
 }
 
-/// The review an agent is waiting for the person to finish: its id and title.
-pub fn pending() -> Option<(String, String)> {
+/// A review an agent is waiting for the person to finish.
+pub struct Pending {
+    pub id: String,
+    pub title: String,
+    pub files: usize,
+}
+
+pub fn pending() -> Option<Pending> {
     let reviews = REVIEWS.lock().unwrap();
     let review = reviews
         .iter()
         .rev()
         .find(|r| r.verdict.is_none() && r.listening())?;
-    Some((review.id.clone(), review.title.clone()))
+    Some(Pending {
+        id: review.id.clone(),
+        title: review.title.clone(),
+        files: by_file(&review.patch).len(),
+    })
 }
 
 #[cfg(test)]

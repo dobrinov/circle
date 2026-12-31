@@ -75,6 +75,8 @@ pub enum PaletteMode {
     WhatsNew,
     /// ⌘J: a task for an agent, about the page on screen.
     Task,
+    /// The answer to the last task.
+    Answer,
 }
 
 /// Where a task's agent may change files.
@@ -135,6 +137,7 @@ pub enum Action {
     GiveTask,
     /// Goes on with the last task.
     ReplyTask,
+    ReadAnswer,
     CopyTask,
     DismissTask,
     /// Ends the task, or turns agent control off.
@@ -2970,6 +2973,7 @@ impl Controller {
             }
             Action::GiveTask => self.ask_for_task(false),
             Action::ReplyTask => self.ask_for_task(true),
+            Action::ReadAnswer => self.read_answer(),
             Action::CopyTask => self.copy_answer(),
             Action::DismissTask => self.dismiss_task(),
             Action::StopAgent => self.stop_agent(),
@@ -2977,7 +2981,7 @@ impl Controller {
             Action::ContinueAgent => self.pause_agent(false),
             Action::ShowAgentTab => self.show_agent_tab(),
             Action::ShowReview => {
-                if let Some((id, _)) = crate::review::pending() {
+                if let Some(crate::review::Pending { id, .. }) = crate::review::pending() {
                     self.show_review(&id, true);
                 }
             }
@@ -4894,7 +4898,8 @@ impl Controller {
             | PaletteMode::Spotlight
             | PaletteMode::Settings
             | PaletteMode::WhatsNew
-            | PaletteMode::Task => String::new(),
+            | PaletteMode::Task
+            | PaletteMode::Answer => String::new(),
         };
         self.push_state();
         let area = self.content.bounds();
@@ -4905,6 +4910,7 @@ impl Controller {
             "keep_backdrop": reopen,
             "blur": self.session.spotlight_blur,
             "task": (mode == PaletteMode::Task).then(|| self.task_options()),
+            "answer": (mode == PaletteMode::Answer).then(|| self.answer_json()),
             "notes": (mode == PaletteMode::WhatsNew).then_some(&self.whats_new),
             "version": env!("CARGO_PKG_VERSION"),
             // No page to blur: the splash shows, so the backdrop imitates it.

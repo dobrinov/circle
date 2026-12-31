@@ -12,6 +12,7 @@ as you go; `cargo xtask release <version>` turns them into a release.
 - **Undo.** Closed today's tabs, or deleted a space or folder? One click brings it back.
 - **A quieter sidebar.** One notice at a time, the one that needs you first.
 - **Questions where you look.** A page that wants your camera or location asks on the page.
+- **Clearer work with agents.** A roomier place to give a task, and an agent that needs you stands out.
 
 ### Added
 
@@ -28,6 +29,14 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Changed
 
+- Giving an agent a task (`⌘J`) has room to write, and asks what it may use: this
+  browser, or a folder too. `⌘↩` starts it. What you typed is kept if you close it.
+- An agent that needs you stands out in color in the sidebar. Put a review off with
+  Later: the agent waits, one click away. Click the card to go to the agent's tab.
+- An agent's answer opens in a window with room to read it, with links you can click.
+- In a review, Approve and Ask for changes are right at the top. Tick what to show, or
+  press Only for one kind of files. Filters without files in the review stay out of the
+  way; change them all under Edit filters.
 - Find in page opens over the page it searches in split view.
 - The sidebar shows one notice at a time, the one that needs you first, with the
   others one click away.

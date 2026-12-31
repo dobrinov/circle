@@ -504,9 +504,17 @@
       #agent .pulse.waiting, #agent .pulse.paused { animation: none; opacity: 0.45; }
       #agent .bot { flex: none; width: 30px; margin-left: -4px; }
       #agent .grow { flex: 1 1 110px; min-width: 0; }
-      #agent small { display: block; font-weight: 400; color: var(--muted); }
+      #agent small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 400; color: var(--muted); }
+      #agent .go { padding: 0; background: none; text-align: left; }
+      #agent .go:hover b { text-decoration: underline; }
+      /* It needs the person. */
+      #agent.you:not(:empty) { background: var(--accent); color: var(--panel); }
+      #agent.you small { color: inherit; }
+      #agent.you .pulse { background: currentColor; }
+      #agent.you .buttons button { background: hsl(0 0% 100% / 0.2); }
+      #agent.you .buttons button:first-child { background: var(--panel); color: var(--panel-fg); }
       #agent .buttons { display: flex; flex: 1 0 100%; gap: 4px; margin: 0 0 0 -6px; }
-      #agent .buttons button { flex: 1; }
+      #agent .buttons button { flex: 1 1 auto; white-space: nowrap; }
       #agent button { padding: 3px 8px; border-radius: 6px; background: var(--hover); font-weight: 600; }
       #agent b { display: block; }
       #tray > #task:not(:empty) {
@@ -521,10 +529,9 @@
         color: var(--active-fg);
         box-shadow: var(--shadow);
       }
-      #task p { grid-column: 1 / -1; max-height: 220px; margin: 0; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; line-height: 1.4; }
-      #task p.bad { color: var(--muted); }
+      #task p { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin: 0; overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; color: var(--muted); }
       #task .buttons { grid-column: 1 / -1; display: flex; gap: 4px; margin: 2px 0 0 -4px; }
-      #task .buttons button { flex: 1; }
+      #task .buttons button { flex: 1 1 auto; white-space: nowrap; }
       #task .x { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; background: none; }
       @keyframes pulse { 50% { opacity: 0.35; } }
 

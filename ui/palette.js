@@ -129,6 +129,7 @@
     document.body.classList.toggle("sharp", backdrop && opts.blur === false);
     document.body.classList.toggle("settings", mode === "settings");
     document.body.classList.toggle("whatsnew", mode === "whats_new");
+    document.body.classList.toggle("job", mode === "task" || mode === "answer");
     if (backdrop) {
       document.documentElement.style.setProperty("--frame", opts.frame);
       document.documentElement.style.setProperty("--panel-top", `${opts.top}px`);
@@ -138,12 +139,13 @@
     input.placeholder = {
       find: "Find in page",
       edit: "Enter an address or search",
-      task: task?.reply ? "Reply to the agent" : task?.tab ? "What should the agent do on this page?" : "What should the agent do?",
     }[mode] || "Search, open a site or do something";
     if (mode === "settings") {
       openSettings();
       return;
     }
+    if (mode === "task") return openTask();
+    if (mode === "answer") return openAnswer(opts.answer);
     if (mode === "whats_new") {
       $("whatsnew-version").textContent = `Circle ${opts.version}`;
       showNotes(opts.notes || "", false);
@@ -246,7 +248,7 @@
     circle.send({ cmd: "navigate", input: "https://github.com/dobrinov/circle/releases", new_tab: true });
   };
   document.addEventListener("keydown", (event) => {
-    if (mode === "whats_new" && event.key === "Escape") {
+    if (["whats_new", "task", "answer"].includes(mode) && event.key === "Escape") {
       event.preventDefault();
       close();
     }
@@ -291,7 +293,6 @@
     const query = text.trim();
     const out = [];
     if (!state) return out;
-    if (mode === "task") return taskItems(query);
     const newTab = mode !== "edit";
     const everything = mode !== "edit"; // ⌘L only takes an address or a search
 
@@ -447,19 +448,86 @@
     return out;
   }
 
-  // Ways to start the task being typed.
-  function taskItems(text) {
-    const start = (folder) => () => text && circle.send({ cmd: "start_task", text, folder });
-    if (task?.reply) {
-      return [{ kind: "top", glyph: GLYPHS.robot, title: "Reply to Claude Code", meta: `About: ${task.title}`, hint: "Send", run: start("none") }];
-    }
-    const name = (path) => path.split(/[\\/]/).filter(Boolean).pop() || path;
-    const out = [{ kind: "top", glyph: GLYPHS.robot, title: "Start Claude Code", meta: task?.tab ? `On “${task.tab}”, only in the browser` : "Only in the browser", hint: "Start", run: start("none") }];
-    out.push({ group: "Let it change files too" });
-    if (task?.folder) out.push({ glyph: GLYPHS.folder, title: `Start in ${name(task.folder)}`, meta: task.folder, hint: "Start", run: start("last") });
-    out.push({ glyph: GLYPHS.folder, title: "Start in a folder…", hint: "Choose", run: start("choose") });
-    return out;
+  // ----- a task for an agent -----------------------------------------------------
+
+  // Kept until a task starts, so closing this (or not choosing a folder)
+  // doesn't lose what was typed.
+  let draft = "";
+  const folderName = (path) => path.split(/[\\/]/).filter(Boolean).pop() || path;
+
+  function openTask() {
+    const reply = task?.reply;
+    const folder = task?.folder;
+    $("job").innerHTML = `<h1 id="job-title">${reply ? "Reply to Claude Code" : "Give Claude Code a task"}</h1>
+      ${reply ? `<p class="about">About: ${circle.esc(task.title)}</p>` : ""}
+      <textarea id="job-text" rows="3" aria-label="${reply ? "Your reply" : "What should it do?"}" placeholder="${reply ? "What do you want to tell it?" : task?.tab ? "What should it do on this page?" : "What should it do?"}"></textarea>
+      ${reply ? "" : `<fieldset><legend>What may it use?</legend>
+        <label><input type="radio" name="reach" value="none" checked /><b>This browser</b><span>${task?.tab ? `Starts on “${circle.esc(task.tab)}”` : "Opens tabs of its own"}</span></label>
+        <label><input type="radio" name="reach" value="${folder ? "last" : "choose"}" id="with-files" /><b>This browser and a folder</b><span id="where" title="${circle.esc(folder || "")}">${folder ? `It can also change files in “${circle.esc(folderName(folder))}”` : "It can also change files in it. You choose it next"}</span></label>
+        ${folder ? '<button class="link" id="other-folder" hidden>Use another folder…</button>' : ""}
+      </fieldset>`}
+      <footer><p>${reply ? "" : "It’s told to ask you before it pays, sends or deletes anything, unless that is the task."}</p><button class="primary" id="job-start">${reply ? "Send" : "Start"}<small>${mac() ? "⌘↩" : "Ctrl+↵"}</small></button></footer>`;
+    const text = $("job-text");
+    // It started: the next one is new.
+    if (draft.trim() === task?.title) draft = "";
+    text.value = reply ? "" : draft;
+    const start = () => {
+      const typed = text.value.trim();
+      if (!typed) return;
+      const reach = document.querySelector('input[name="reach"]:checked')?.value || "none";
+      circle.send({ cmd: "start_task", text: typed, folder: reach });
+    };
+    const update = () => {
+      if (!reply) draft = text.value;
+      $("job-start").disabled = !text.value.trim();
+    };
+    text.oninput = update;
+    $("job-start").onclick = start;
+    $("job").onkeydown = (event) => {
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        start();
+      }
+    };
+    const files = $("with-files");
+    const other = $("other-folder");
+    if (other) {
+      $("job").onchange = () => (other.hidden = !files.checked || files.value === "choose");
+      other.onclick = () => {
+        files.value = "choose";
+        $("where").textContent = "It can also change files in it. You choose it next";
+        other.hidden = true;
+      };
+    } else $("job").onchange = null;
+    update();
+    text.focus();
+    text.setSelectionRange(text.value.length, text.value.length);
   }
+
+  function openAnswer(answer) {
+    if (!answer) return close();
+    const text = circle.esc(answer.text).replace(/https?:\/\/[^\s<>()]+[^\s<>().,;:!?]/g, '<a href="$&">$&</a>');
+    $("job").innerHTML = `<h1 id="job-title">${answer.ok ? "Done" : "It didn’t work"}</h1><p class="about">${circle.esc(answer.title)}</p>
+      <div id="answer" tabindex="-1">${text}</div>
+      <footer><p></p><button data-answer="copy_task">Copy</button>${answer.reply ? '<button class="primary" data-answer="reply_task">Reply</button>' : '<button class="primary" data-answer="">Close</button>'}</footer>`;
+    $("job").onchange = $("job").onkeydown = null;
+    $("answer").focus();
+  }
+  $("job").addEventListener("click", (event) => {
+    const link = event.target.closest("a[href]");
+    if (link) {
+      event.preventDefault();
+      close();
+      circle.send({ cmd: "navigate", input: link.href, new_tab: true });
+    }
+    const button = event.target.closest("[data-answer]");
+    if (!button) return;
+    if (button.dataset.answer === "copy_task") {
+      button.textContent = "Copied";
+      circle.action("copy_task");
+    } else if (button.dataset.answer) circle.action(button.dataset.answer);
+    else close();
+  });
 
   // An address without the parts nobody types.
   function address(url) {
@@ -538,10 +606,10 @@
   function keyHints() {
     const mod = mac() ? "⌘" : "Ctrl+";
     const hints = [["↑↓", "Move"]];
-    if (mode !== "edit" && mode !== "task" && !input.value.trim()) {
+    if (mode !== "edit" && !input.value.trim()) {
       hints.push(["↵", "Switch"], [mac() ? "⌃1–9" : "Alt+1–9", "Space"]);
     } else {
-      hints.push(["↵", mode === "task" ? "Start" : "Open"]);
+      hints.push(["↵", "Open"]);
       if (mode === "edit") hints.push([`${mod}↵`, "In new tab"]);
     }
     $("keys").innerHTML = hints.map(([key, label]) => `<span><span class="key">${key}</span>${label}</span>`).join("");
@@ -553,7 +621,7 @@
       items = [];
       list.innerHTML = "";
     } else {
-      words = mode === "task" ? [] : input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       items = buildItems(input.value);
       const runnable = items.filter((i) => !i.group);
       // Just opened, the first recent tab is selected, not the spaces.
@@ -613,7 +681,7 @@
   function fetchHistory() {
     historyLoading = null;
     const query = input.value.trim();
-    if (mode === "find" || mode === "edit" || mode === "task" || !query) return null;
+    if (mode === "find" || mode === "edit" || !query) return null;
     const loading = (async () => {
       try {
         const params = new URLSearchParams({ q: query, limit: 60, best: mode === "edit" ? 0 : 8 });

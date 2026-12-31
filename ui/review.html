@@ -56,22 +56,19 @@
       nav h2 { display: flex; align-items: center; margin: 0 0 4px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--panel-muted); }
       nav h2 span { flex: 1; }
       nav h2 button { width: auto; padding: 2px 6px; font-weight: 600; }
-      .filter { display: flex; align-items: center; border-radius: 7px; }
-      .filter:hover { background: var(--panel-select); }
-      .filter .use { flex: 1; min-width: 0; }
-      .filter .use:hover { background: none; }
-      .filter .use span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .filter .small { width: auto; flex: none; padding: 5px 6px; font-size: 11px; color: var(--panel-muted); opacity: 0; }
-      .filter:hover .small, .filter .small:focus-visible, .filter.hide .small.off { opacity: 1; }
-      .filter .small:hover { color: var(--panel-fg); }
-      .filter.only { background: var(--accent); color: var(--panel); }
-      .filter.only small, .filter.only .small, .filter.only .small:hover { color: inherit; }
-      .filter.hide .use span { text-decoration: line-through; color: var(--panel-muted); }
-      .filter.none:not(.only) .use { opacity: 0.55; }
+      .show { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 7px; }
+      .show:hover { background: var(--panel-select); }
+      .show label { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; align-self: stretch; }
+      .show input[type="checkbox"], .head input[type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+      .show span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      nav .show button { width: auto; padding: 2px 4px; font-size: 11px; font-weight: 600; color: var(--panel-muted); opacity: 0; }
+      .show:hover button, .show button:focus-visible { opacity: 1; }
+      nav .show button:hover { color: var(--panel-fg); background: none; }
+      nav button.more { width: auto; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--panel-muted); }
+      nav button.more:hover { color: var(--panel-fg); }
       #edit { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
       #edit p { margin: 6px 2px 0; font-size: 12px; color: var(--panel-muted); }
       #edit textarea { min-height: 90px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
-      #edit [data-filter="ready"] { padding: 6px 2px 0; font-size: 12px; font-weight: 600; color: var(--panel-muted); }
       #edit .row { gap: 8px; }
       #edit .quiet { width: auto; padding: 0 2px; font-size: 12px; }
       #edit .quiet:hover { background: none; }
@@ -133,14 +130,16 @@
   <body>
     <header hidden>
       <div class="what"><h1></h1><small id="sum"></small></div>
-      <div class="seg" role="group" aria-label="Layout"><button data-view="one">Unified</button><button data-view="two">Split</button></div>
-      <button class="button primary" id="open-finish" aria-expanded="false">Finish review</button>
+      <div class="seg" role="group" aria-label="Layout"><button data-view="one">One column</button><button data-view="two">Side by side</button></div>
+      <button class="button" data-end="changes_requested" aria-expanded="false">Ask for changes</button>
+      <button class="button primary" data-end="approved" aria-expanded="false">Approve</button>
+      <b id="ended" hidden></b>
     </header>
     <div id="finish" hidden>
       <p id="count"></p>
       <p id="unseen" hidden></p>
       <textarea id="note" placeholder="Anything else? (optional)" aria-label="Overall note"></textarea>
-      <div class="row"><span class="grow"></span><button class="button" data-send="changes_requested">Ask for changes</button><button class="button primary" data-send="approved">Approve</button></div>
+      <div class="row"><span class="grow"></span><button class="button" id="not-yet">Not yet</button><button class="button primary" id="send"></button></div>
     </div>
     <div id="page" hidden>
       <nav aria-label="Files"><div id="filters"></div><input id="filter" type="search" placeholder="Find a file" spellcheck="false" /><div id="files"></div></nav>

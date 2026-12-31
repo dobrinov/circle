@@ -193,6 +193,13 @@ impl Controller {
         }
     }
 
+    /// Opens the answer where there is room to read it.
+    pub(super) fn read_answer(&mut self) {
+        if self.task.answer.is_some() {
+            self.open_palette(PaletteMode::Answer);
+        }
+    }
+
     pub(super) fn copy_answer(&mut self) {
         let Some((_, text)) = self.task.answer.clone() else {
             return;
