@@ -41,9 +41,19 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Linux and Windows code type-checks here in a minute, without
-      # building Chromium for them (`cef/dox` skips its native build).
+      # building Chromium for them (`cef/dox` skips its native build). SQLite
+      # is C, which this Mac can't compile for them: `true` stands in for the
+      # compiler and an empty file for the library, as nothing is linked. The
+      # builds below compile it for real.
       - name: Clippy for Linux and Windows
+        env:
+          CC_x86_64_unknown_linux_gnu: /usr/bin/true
+          AR_x86_64_unknown_linux_gnu: /usr/bin/true
+          CC_x86_64_pc_windows_msvc: /usr/bin/true
+          AR_x86_64_pc_windows_msvc: ${{ runner.temp }}/empty-lib
         run: |
+          printf '%s\n' '#!/bin/sh' 'for a; do case "$a" in -out:*) : > "${a#-out:}" ;; esac; done' > "$AR_x86_64_pc_windows_msvc"
+          chmod +x "$AR_x86_64_pc_windows_msvc"
           for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
             CARGO_TARGET_DIR=target/xcheck cargo clippy --lib --tests --target "$target" --features cef/dox -- -D warnings
           done
