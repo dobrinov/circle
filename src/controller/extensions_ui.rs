@@ -986,22 +986,24 @@ fn allow_unpacked() {
 
 fn load(path: PathBuf, expected: Option<String>, purpose: LoadPurpose) {
     allow_unpacked();
-    engine::watch_workers();
     let scripts = extensions::fingerprint(&path);
     let params = json!({ "path": path.to_string_lossy() });
-    engine::call("Extensions.loadUnpacked", params, move |result| {
-        let result = result.and_then(|r| {
-            r["id"]
-                .as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| "no extension ID".to_owned())
-        });
-        dispatch(Cmd::ExtLoaded {
-            path,
-            expected,
-            purpose,
-            scripts,
-            result,
+    // Its background script may start as soon as it is loaded.
+    engine::watch_workers(move || {
+        engine::call("Extensions.loadUnpacked", params, move |result| {
+            let result = result.and_then(|r| {
+                r["id"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "no extension ID".to_owned())
+            });
+            dispatch(Cmd::ExtLoaded {
+                path,
+                expected,
+                purpose,
+                scripts,
+                result,
+            });
         });
     });
 }

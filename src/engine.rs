@@ -149,23 +149,71 @@ pub fn extension_shim(url: &str) -> Option<String> {
     (is_id(id) && !own).then(|| format!("{}({});", EXT_SHIM.trim_end(), json!(BRIDGE_ID)))
 }
 
+/// Whether Chromium holds background scripts for Circle yet.
+enum Watch {
+    Off,
+    /// Asked for; these wait for it.
+    Starting(Vec<Then>),
+    On,
+}
+
+type Then = Box<dyn FnOnce() + Send>;
+
+static WATCH: Mutex<Watch> = Mutex::new(Watch::Off);
+
 /// Has Chromium hold each background script (and website's service worker, as
 /// it can't tell them apart) before its first line, for `event` to see to.
-pub fn watch_workers() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
+/// `then` runs once it does, or if it can't.
+pub fn watch_workers(then: impl FnOnce() + Send + 'static) {
+    {
+        let mut watch = WATCH.lock().unwrap();
+        match &mut *watch {
+            Watch::Off => *watch = Watch::Starting(vec![Box::new(then)]),
+            Watch::Starting(waiting) => {
+                waiting.push(Box::new(then));
+                return;
+            }
+            Watch::On => {
+                drop(watch);
+                then();
+                return;
+            }
+        }
+    }
+    // Not `Target.setAutoAttach`: while that is on, whatever its filter,
+    // Chromium also holds every window a page opens (a sign-in, say) until a
+    // debugger lets it go, and the page that opened it too. Asking for what is
+    // related to the browser itself watches the same workers without that.
+    call("Target.getTargetInfo", json!({}), |result| {
+        let id = result.and_then(|r| {
+            r["targetInfo"]["targetId"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "no browser target".to_owned())
+        });
+        let id = match id {
+            Ok(id) => id,
+            Err(err) => return watching(Err(err)),
+        };
         let params = json!({
-            "autoAttach": true,
+            "targetId": id,
             "waitForDebuggerOnStart": true,
-            "flatten": true,
             "filter": [{ "type": "service_worker" }],
         });
-        call("Target.setAutoAttach", params, |result| {
-            if let Err(err) = result {
-                eprintln!("circle: extensions can't open tabs: {err}");
-            }
+        call("Target.autoAttachRelated", params, |result| {
+            watching(result.map(|_| ()));
         });
     });
+}
+
+fn watching(result: Result<(), String>) {
+    if let Err(err) = result {
+        eprintln!("circle: extensions can't open tabs: {err}");
+    }
+    let before = std::mem::replace(&mut *WATCH.lock().unwrap(), Watch::On);
+    if let Watch::Starting(waiting) = before {
+        waiting.into_iter().for_each(|then| then());
+    }
 }
 
 /// Runs code in the bridge extension.

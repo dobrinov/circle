@@ -7,6 +7,11 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Signing in with Google, Apple or anything else that opens its own window works again.
+  The window stayed blank, and the page that opened it froze.
+
 ## [0.8.0] - 2026-12-31
 
 ### Highlights
