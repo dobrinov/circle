@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
 ### Changed
 
 - See what an agent is doing: a card on the page says what it does now, what it did last
