@@ -24,6 +24,16 @@ pub fn urls_from_args(args: impl IntoIterator<Item = String>) -> Vec<String> {
         .collect()
 }
 
+/// Adds to a comma-separated list of features; a switch given twice would only
+/// count once.
+fn add_feature(list: &str, feature: &str) -> String {
+    if list.is_empty() {
+        feature.into()
+    } else {
+        format!("{list},{feature}")
+    }
+}
+
 wrap_app! {
     pub struct CircleApp {
         profile_dir: PathBuf,
@@ -55,6 +65,17 @@ wrap_app! {
                     Some(&CefString::from("disable-blink-features")),
                     Some(&CefString::from("AutomationControlled")),
                 );
+                // On macOS Chromium runs with a copy of the whole app beside
+                // it, in case the app is replaced meanwhile, and removes it
+                // only on a normal exit: after a crash or a `kill` hundreds of
+                // megabytes stay behind. Circle's updates wait until it quits,
+                // so it doesn't need one. See `mac::remove_app_copies`.
+                if cfg!(target_os = "macos") {
+                    let name = CefString::from("disable-features");
+                    let others = CefString::from(&command_line.switch_value(Some(&name))).to_string();
+                    let all = add_feature(&others, "MacAppCodeSignClone");
+                    command_line.append_switch_with_value(Some(&name), Some(&CefString::from(all.as_str())));
+                }
             }
             // Every debug rebuild changes the ad-hoc code signature, which would
             // make macOS ask for keychain access on each run. Release builds
@@ -150,5 +171,16 @@ wrap_browser_process_handler! {
             controller::dispatch(controller::Cmd::OpenUrls(urls_from_args(args)));
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn features_add_up() {
+        assert_eq!(add_feature("", "B"), "B");
+        assert_eq!(add_feature("A", "B"), "A,B");
     }
 }

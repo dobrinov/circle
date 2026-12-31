@@ -7,6 +7,12 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, Circle no longer leaves a copy of itself behind, hundreds of megabytes each,
+  when it crashes or is forced to quit. Copies left by earlier versions are removed the next
+  time it starts.
+
 ## [0.10.0] - 2026-12-31
 
 ### Changed

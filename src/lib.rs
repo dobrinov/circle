@@ -95,6 +95,8 @@ pub fn run(main_args: &MainArgs, sandbox_info: *mut u8) -> i32 {
 
     #[cfg(target_os = "macos")]
     let _delegate = mac::install_app_delegate();
+    #[cfg(target_os = "macos")]
+    mac::remove_app_copies();
 
     run_message_loop();
     shutdown();

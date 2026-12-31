@@ -22,8 +22,8 @@ use objc2_app_kit::{
     NSCursorFrameResizeDirections, NSCursorFrameResizePosition, NSDragOperation, NSDraggingContext,
     NSDraggingItem, NSDraggingSession, NSDraggingSource, NSEvent, NSEventMask,
     NSEventModifierFlags, NSEventTrackingRunLoopMode, NSEventType, NSMenu, NSMenuItem,
-    NSPasteboard, NSPasteboardTypePNG, NSView, NSWindow, NSWindowButton, NSWindowSharingType,
-    NSWindowStyleMask, NSWorkspace,
+    NSPasteboard, NSPasteboardTypePNG, NSRunningApplication, NSView, NSWindow, NSWindowButton,
+    NSWindowSharingType, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::{CFData, CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGColor, CGMutablePath};
@@ -770,6 +770,53 @@ pub fn app_for_url(url: &str) -> Option<String> {
             .file_stem()?
             .to_string_lossy()
             .into_owned(),
+    )
+}
+
+/// Removes the copies of the app that Chromium made for earlier versions of
+/// Circle and left behind when they crashed or were killed (Circle no longer
+/// has it make any, see `CircleApp`). Leaves them alone while another Circle
+/// runs, as it may be an earlier version using one.
+pub fn remove_app_copies() {
+    let Some(id) = objc2_foundation::NSBundle::mainBundle().bundleIdentifier() else {
+        return;
+    };
+    if NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).count() > 1 {
+        return;
+    }
+    let Some(dir) = app_copies_dir(&id.to_string()) else {
+        return;
+    };
+    // There can be many gigabytes of them.
+    std::thread::spawn(move || {
+        if let Err(err) = std::fs::remove_dir_all(&dir)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("circle: couldn't remove {}: {err}", dir.display());
+        }
+    });
+}
+
+/// Where Chromium puts them: `X`, next to the person's temporary directory `T`.
+fn app_copies_dir(bundle_id: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = [0u8; libc::PATH_MAX as usize];
+    // Not `temp_dir()`, which `TMPDIR` can point anywhere.
+    let len = unsafe {
+        libc::confstr(
+            libc::_CS_DARWIN_USER_TEMP_DIR,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if bundle_id.is_empty() || len == 0 || len > buf.len() {
+        return None;
+    }
+    let temp = std::path::Path::new(std::ffi::OsStr::from_bytes(&buf[..len - 1]));
+    Some(
+        temp.parent()?
+            .join("X")
+            .join(format!("{bundle_id}.code_sign_clone")),
     )
 }
 
@@ -1665,6 +1712,15 @@ fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
 mod tests {
     use super::*;
     use cef::{DraggableRegion, Rect};
+
+    #[test]
+    fn app_copies_live_beside_the_temp_dir() {
+        let dir = app_copies_dir("dev.example.App").unwrap();
+        assert!(dir.is_absolute());
+        assert!(dir.ends_with("X/dev.example.App.code_sign_clone"));
+        assert!(dir.parent().unwrap().with_file_name("T").is_dir());
+        assert_eq!(app_copies_dir(""), None);
+    }
 
     fn region(x: i32, y: i32, width: i32, height: i32, draggable: bool) -> DraggableRegion {
         DraggableRegion {
