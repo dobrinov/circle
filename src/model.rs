@@ -273,6 +273,12 @@ pub struct Session {
     /// version knows to show what's new.
     #[serde(default)]
     pub seen_version: Option<String>,
+    /// The step of the welcome a new install is at; `None` once it is over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub welcome: Option<u8>,
+    /// The first tips in the sidebar, while they show: a bit for each done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tips: Option<u8>,
     /// Blur the page behind Spotlight (otherwise it is only dimmed).
     #[serde(default = "yes")]
     pub spotlight_blur: bool,
@@ -388,6 +394,8 @@ impl Default for Session {
             agent_pointer: true,
             task_folder: None,
             seen_version: None,
+            welcome: None,
+            tips: None,
             recording_clicks: true,
             recording_keys: true,
             recording_float: true,
@@ -435,7 +443,35 @@ pub enum Removed {
         inner: Vec<u64>,
         tabs: Vec<TabId>,
     },
+    /// What came from another browser: putting things back takes it out.
+    Brought {
+        tabs: Vec<TabId>,
+        folders: Vec<u64>,
+        spaces: Vec<u64>,
+        /// A space that took the name of the other browser's: its own name
+        /// and icon, and the new name.
+        renamed: Option<(u64, String, String, String)>,
+    },
 }
+
+/// What bringing things from another browser did (see [`Session::bring`]).
+#[derive(Debug)]
+pub struct Placed {
+    pub favorites: usize,
+    pub pinned: usize,
+    pub folders: usize,
+    pub spaces: usize,
+    pub tabs: usize,
+    /// Bookmarks that would make the sidebar too long.
+    pub rest: Vec<crate::import::Page>,
+    /// For taking it all out again.
+    pub removed: Removed,
+}
+
+/// The most tabs an import pins: a sidebar isn't an archive.
+const MAX_BROUGHT: usize = 150;
+/// How many links of a bookmarks bar become favorites, when there are none.
+const FIRST_FAVORITES: usize = 4;
 
 /// Where a tab lives in the session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -707,6 +743,120 @@ impl Session {
         Some(removed)
     }
 
+    /// Puts what came from another browser into the sidebar: the first place
+    /// into `space`, others into spaces of their own. Sites that are there
+    /// already don't come twice.
+    pub fn bring(&mut self, space: usize, from: &str, places: Vec<crate::import::Place>) -> Placed {
+        let mut bring = Bringing {
+            known: self
+                .all_tabs()
+                .flat_map(|t| [Some(t.url.clone()), t.home_url.clone()])
+                .flatten()
+                .collect(),
+            room: MAX_BROUGHT,
+            tabs: Vec::new(),
+            folders: Vec::new(),
+            rest: Vec::new(),
+        };
+        let (mut favorites, mut today) = (0, 0);
+        let mut spaces = Vec::new();
+        let mut renamed = None;
+        for (i, mut place) in places.into_iter().enumerate() {
+            let named = place.name.as_ref().and_then(|name| {
+                self.spaces
+                    .iter()
+                    .position(|s| !s.private && s.name == *name)
+            });
+            let unused = |s: &Space| s.pinned.is_empty() && s.folders.is_empty();
+            let si = match (&place.name, named) {
+                (None, _) => space,
+                (_, Some(si)) => si,
+                (Some(name), None) if i == 0 && unused(&self.spaces[space]) => {
+                    let s = &mut self.spaces[space];
+                    renamed = Some((s.id, s.name.clone(), s.icon.clone(), name.clone()));
+                    s.name = name.clone();
+                    s.icon = place.icon.clone();
+                    space
+                }
+                (Some(name), None) => {
+                    let si = self.add_space(name);
+                    self.spaces[si].icon = place.icon.clone();
+                    spaces.push(self.spaces[si].id);
+                    si
+                }
+            };
+            // Among pins of one's own, what is new stays together.
+            let own = !unused(&self.spaces[si]);
+
+            if i == 0 && self.favorites.is_empty() {
+                // A bookmarks bar holds what is used most.
+                if place.favorites.is_empty() && place.name.is_none() {
+                    let mut first = Vec::new();
+                    place.items.retain(|item| match item {
+                        crate::import::Item::Page(page) if first.len() < FIRST_FAVORITES => {
+                            first.push(page.clone());
+                            false
+                        }
+                        _ => true,
+                    });
+                    place.favorites = first;
+                }
+                for page in std::mem::take(&mut place.favorites) {
+                    if let Some(tab) = bring.pin(self, page) {
+                        self.favorites.push(tab);
+                        favorites += 1;
+                    }
+                }
+            }
+            let loose = place.favorites.into_iter().map(crate::import::Item::Page);
+            let mut items: Vec<_> = loose.chain(place.items).collect();
+            if !place.others.is_empty() {
+                let name = "Other bookmarks".to_owned();
+                items.push(crate::import::Item::Folder(name, place.others));
+            }
+            if own && !items.is_empty() {
+                let name = format!("From {from}");
+                items = vec![crate::import::Item::Folder(name, items)];
+            }
+            bring.items(self, si, None, items);
+
+            for page in place.tabs {
+                if !bring.known.insert(page.url.clone()) {
+                    continue;
+                }
+                let mut tab = self.new_tab(&page.url);
+                tab.title = page.title;
+                tab.favicon = page.favicon;
+                bring.tabs.push(tab.id);
+                self.spaces[si].tabs.push(tab);
+                today += 1;
+            }
+        }
+        // Spaces that would come empty don't come.
+        spaces.retain(|id| {
+            let empty = |s: &Space| s.id == *id && s.pinned.is_empty() && s.tabs.is_empty();
+            let gone = self.spaces.iter().position(empty);
+            if let Some(si) = gone {
+                self.spaces.remove(si);
+            }
+            gone.is_none()
+        });
+        Placed {
+            favorites,
+            pinned: bring.tabs.len() - favorites - today,
+            folders: bring.folders.len(),
+            spaces: spaces.len(),
+            tabs: today,
+            rest: bring.rest,
+            removed: Removed::Brought {
+                tabs: bring.tabs,
+                folders: bring.folders,
+                spaces,
+                renamed,
+            },
+        }
+    }
+
     /// Puts back what was cleared or deleted, as far as it still fits: tabs
     /// that exist again, or whose space is gone, stay as they are now.
     pub fn put_back(&mut self, removed: Removed) {
@@ -759,6 +909,37 @@ impl Session {
                 }
                 space.folders.insert(index.min(space.folders.len()), folder);
                 space.repair();
+            }
+            Removed::Brought {
+                tabs,
+                folders,
+                spaces,
+                renamed,
+            } => {
+                self.favorites.retain(|t| !tabs.contains(&t.id));
+                for space in &mut self.spaces {
+                    space.pinned.retain(|t| !tabs.contains(&t.id));
+                    space.tabs.retain(|t| !tabs.contains(&t.id));
+                    // Tabs put into such a folder since then stay, without it.
+                    for tab in &mut space.pinned {
+                        tab.folder = tab.folder.filter(|f| !folders.contains(f));
+                    }
+                    space.folders.retain(|f| !folders.contains(&f.id));
+                    space.active = space.active.filter(|id| !tabs.contains(id));
+                    space.repair();
+                }
+                if let Some((id, name, icon, new)) = renamed
+                    && let Some(si) = self.space_index(id)
+                    // Not a name given since then.
+                    && self.spaces[si].name == new
+                {
+                    (self.spaces[si].name, self.spaces[si].icon) = (name, icon);
+                }
+                let current = self.spaces[self.active_space].id;
+                let used = |s: &Space| !s.pinned.is_empty() || !s.tabs.is_empty();
+                self.spaces
+                    .retain(|s| !spaces.contains(&s.id) || used(s) || s.id == current);
+                self.active_space = self.space_index(current).unwrap_or(0);
             }
         }
     }
@@ -975,6 +1156,71 @@ impl Session {
         }
         let query: String = url::form_urlencoded::byte_serialize(input.as_bytes()).collect();
         self.search_url.replace("%s", &query)
+    }
+}
+
+/// An import on its way into the sidebar.
+struct Bringing {
+    /// Addresses that are there already.
+    known: std::collections::HashSet<String>,
+    /// How many more tabs may be pinned.
+    room: usize,
+    tabs: Vec<TabId>,
+    folders: Vec<u64>,
+    rest: Vec<crate::import::Page>,
+}
+
+impl Bringing {
+    fn pin(&mut self, session: &mut Session, page: crate::import::Page) -> Option<Tab> {
+        if !self.known.insert(page.url.clone()) {
+            return None;
+        }
+        if self.room == 0 {
+            self.rest.push(page);
+            return None;
+        }
+        self.room -= 1;
+        let mut tab = session.new_tab(&page.url);
+        tab.title = page.title;
+        tab.favicon = page.favicon;
+        tab.home_url = Some(page.url);
+        self.tabs.push(tab.id);
+        Some(tab)
+    }
+
+    fn items(
+        &mut self,
+        session: &mut Session,
+        space: usize,
+        folder: Option<u64>,
+        items: Vec<crate::import::Item>,
+    ) {
+        for item in items {
+            match item {
+                crate::import::Item::Page(page) => {
+                    if let Some(mut tab) = self.pin(session, page) {
+                        tab.folder = folder;
+                        session.spaces[space].pinned.push(tab);
+                    }
+                }
+                crate::import::Item::Folder(name, items) => {
+                    let name = if name.is_empty() { "Folder" } else { &name };
+                    let id = session.add_folder(space, name, folder);
+                    let before = self.tabs.len();
+                    self.items(session, space, Some(id), items);
+                    let folders = &mut session.spaces[space].folders;
+                    if self.tabs.len() == before {
+                        // Nothing new was in it.
+                        folders.retain(|f| f.id != id);
+                        continue;
+                    }
+                    if let Some(f) = folders.iter_mut().find(|f| f.id == id) {
+                        f.collapsed = true;
+                    }
+                    self.folders.push(id);
+                }
+            }
+        }
     }
 }
 
@@ -1299,5 +1545,89 @@ mod tests {
         assert_eq!(saved.active_space, 0);
         let text = serde_json::to_string(&saved).unwrap();
         assert!(!text.contains("secret.example"));
+    }
+
+    #[test]
+    fn what_another_browser_had_comes_in_and_goes_out_again() {
+        use crate::import::{Item, Page, Place};
+        let page = |url: &str| Page {
+            url: url.into(),
+            title: url.into(),
+            ..Default::default()
+        };
+        let mut s = Session::default();
+        s.spaces[0].tabs.clear();
+        s.spaces[0].active = None;
+        let before = serde_json::to_value(&s.spaces).unwrap();
+        let bar: Vec<Item> = (0..6)
+            .map(|n| Item::Page(page(&format!("https://{n}.example/"))))
+            .chain([
+                Item::Folder(
+                    "Docs".into(),
+                    vec![Item::Page(page("https://doc.example/"))],
+                ),
+                Item::Folder(
+                    "Same".into(),
+                    vec![Item::Page(page("https://doc.example/"))],
+                ),
+            ])
+            .collect();
+        let many = (0..200)
+            .map(|n| Item::Page(page(&format!("https://old.example/{n}"))))
+            .collect();
+        let place = Place {
+            items: bar,
+            others: many,
+            tabs: vec![page("https://0.example/"), page("https://open.example/")],
+            ..Default::default()
+        };
+        let placed = s.bring(0, "Chrome", vec![place.clone()]);
+        assert_eq!((placed.favorites, placed.tabs, placed.folders), (4, 1, 2));
+        assert_eq!(placed.favorites + placed.pinned, MAX_BROUGHT);
+        assert_eq!(placed.rest.len(), 207 - MAX_BROUGHT);
+        assert!(s.spaces[0].pinned.iter().all(|t| t.home_url.is_some()));
+
+        // A second time there is little left to bring, and it stays together.
+        let again = s.bring(0, "Chrome", vec![place]);
+        assert_eq!((again.favorites, again.tabs), (0, 0));
+        assert_eq!(again.pinned, 207 - MAX_BROUGHT);
+        assert!(s.spaces[0].folders.iter().any(|f| f.name == "From Chrome"));
+
+        s.put_back(again.removed);
+        s.put_back(placed.removed);
+        assert_eq!(serde_json::to_value(&s.spaces).unwrap(), before);
+        assert!(s.favorites.is_empty());
+    }
+
+    #[test]
+    fn spaces_of_another_browser_become_spaces() {
+        use crate::import::{Page, Place};
+        let place = |name: &str, url: &str| Place {
+            name: Some(name.into()),
+            icon: "🌱".into(),
+            tabs: vec![Page {
+                url: url.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut s = Session::default();
+        let mut empty = place("Empty", "");
+        empty.tabs.clear();
+        let placed = s.bring(
+            0,
+            "Arc",
+            vec![
+                place("Home", "https://a.example/"),
+                place("Work", "https://b.example/"),
+                empty,
+            ],
+        );
+        let names = |s: &Session| s.spaces.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&s), ["Home", "Work"]);
+        assert_eq!(placed.spaces, 1);
+        s.put_back(placed.removed);
+        assert_eq!(names(&s), ["Personal"]);
+        assert_eq!(s.spaces[0].tabs.len(), 1);
     }
 }

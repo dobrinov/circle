@@ -307,6 +307,19 @@
       #tray-more:hover { background: var(--hover); color: var(--fg); }
       /* A recording stays in sight even when it isn't the notice shown. */
       #tray-more.live::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: hsl(358 75% 52%); animation: pulse 1.4s ease-in-out infinite; }
+      #tips { flex: none; margin-top: 6px; padding: 10px 12px; border-radius: 12px; background: var(--active); color: var(--active-fg); }
+      #tips[hidden] { display: none; }
+      #tips header { display: flex; align-items: center; margin-bottom: 4px; font-weight: 650; }
+      #tips header span { flex: 1; }
+      #tips header button { width: 24px; height: 24px; margin-right: -5px; border-radius: 6px; font-size: 16px; line-height: 1; color: var(--muted); }
+      #tips header button:hover { background: var(--hover); }
+      #tips div { display: flex; align-items: center; gap: 8px; min-height: 27px; }
+      #tips div span { flex: 1; min-width: 0; }
+      #tips div small { flex: none; font-size: 12px; color: var(--muted); }
+      #tips i { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1.5px solid var(--accent); display: grid; place-items: center; }
+      #tips svg { width: 10px; height: 10px; fill: none; stroke: var(--on-accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+      #tips .done i { background: var(--accent); }
+      #tips .done svg { visibility: visible; }
       #undo { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-height: 40px; box-sizing: border-box; padding: 5px 5px 5px 12px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 13px; font-weight: 600; }
       #undo[hidden], #tray-more[hidden] { display: none; }
       #undo .grow { flex: 1; min-width: 0; }
@@ -961,6 +974,8 @@
       <div class="lib-foot" id="lib-foot"></div>
     </section>
 
+    <!-- The first tips, after the welcome. -->
+    <section id="tips" class="no-drag" aria-label="Getting to know Circle" hidden></section>
     <div id="undo" class="no-drag" role="status" hidden></div>
     <!-- Every notice in one place, so tabs never jump. -->
     <div id="tray" class="no-drag" role="status">

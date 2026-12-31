@@ -403,6 +403,7 @@
     $("new-tab-key").textContent = state.platform === "macos" ? "⌘T" : "Ctrl+T";
 
     drawUndo();
+    drawTips();
     drawDownloads();
     $("new-tab").classList.toggle("active", false);
 
@@ -741,6 +742,29 @@
     event.preventDefault();
     event.stopPropagation();
     showExtensionMenu($("exts").firstElementChild, tile.dataset.ext);
+  });
+
+  // ----- the first tips -----------------------------------------------------------
+
+  // Each ticks itself off once it was done, however it was done.
+  function drawTips() {
+    const done = state.tips;
+    $("tips").hidden = done == null || state.spaces[state.active_space].private;
+    if ($("tips").hidden) return;
+    const mac = state.platform === "macos";
+    const tips = [
+      ["Find anything", mac ? "⌘K" : "Ctrl+K"],
+      ["Pin a tab you need daily", mac ? "⌘D" : "Ctrl+D"],
+      ["Put two pages side by side", mac ? "⌘⇧=" : "Ctrl+Shift+="],
+    ];
+    const row = ([text, keys], i) => {
+      const is = !!(done & (1 << i));
+      return `<div class="${is ? "done" : ""}"><i role="img" aria-label="${is ? "Done" : "Not done yet"}"><svg viewBox="0 0 16 16"><path d="m3 8.5 3.2 3.2L13 5" /></svg></i><span>${text}</span><small>${keys}</small></div>`;
+    };
+    circle.html($("tips"), `<header><span>${done === 7 ? "You know your way around" : "Getting to know Circle"}</span><button aria-label="Close these tips" title="Close these tips">×</button></header>${tips.map(row).join("")}`);
+  }
+  $("tips").addEventListener("click", (event) => {
+    if (event.target.closest("button")) circle.send({ cmd: "close_tips" });
   });
 
   // ----- undo and the tray ------------------------------------------------------

@@ -232,6 +232,16 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("../ui/trouble.js"),
     ),
     (
+        "/welcome.js",
+        "text/javascript",
+        include_bytes!("../ui/welcome.js"),
+    ),
+    (
+        "/import.js",
+        "text/javascript",
+        include_bytes!("../ui/import.js"),
+    ),
+    (
         "/guard.js",
         "text/javascript",
         include_bytes!("../ui/guard.js"),
@@ -398,6 +408,15 @@ wrap_scheme_handler_factory! {
                 };
                 let body = serde_json::to_vec(&serde_json::json!({ "visits": visits, "best": best }))
                     .unwrap_or_default();
+                return response(200, "application/json", body);
+            }
+
+            // Which other browsers there are to bring things from.
+            if path == "/api/import" {
+                if !trusted {
+                    return response(403, "text/plain", b"forbidden".to_vec());
+                }
+                let body = serde_json::to_vec(&crate::import::sources()).unwrap_or_default();
                 return response(200, "application/json", body);
             }
 

@@ -75,6 +75,7 @@
     { name: "Show or Hide the Sidebar", run: act("toggle_sidebar"), keys: "mod+S", also: "toggle" },
     { name: "Settings", run: act("show_settings"), keys: "mod+,", also: "preferences options" },
     { name: "History", run: act("show_history") },
+    { name: "Bring Things from Another Browser", run: act("show_import"), also: "import bookmarks chrome arc safari firefox edge" },
     { name: "Extensions", run: act("show_extensions"), also: "add-ons plugins" },
     { name: "Focus: Where Your Time Goes, Quiet Hours", run: act("show_stats"), also: "stats statistics off limits block sites screen time" },
     { name: () => (state?.agent?.enabled ? "Stop Letting AI Agents Use Circle" : "Let AI Agents Use Circle"), run: act("toggle_agent_access"), also: "allow agent control turn off" },

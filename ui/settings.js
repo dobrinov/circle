@@ -43,6 +43,8 @@
     if (to) go(to);
   });
   $("back").addEventListener("click", () => go(sections.find((s) => s.classList.contains("on")).dataset.in));
+  const importer = circle.importer($("import"), { button: true });
+  $("default-browser").addEventListener("click", () => circle.send({ cmd: "become_default_browser" }));
   $("open-extensions").addEventListener("click", () => circle.action("show_extensions"));
 
   // Searching shows every matching row, grouped by section.
@@ -350,6 +352,11 @@
 
     const sites = new Set(answers.map(([key]) => key.split(":").slice(1).join(":"))).size;
     $("grant-count").textContent = sites ? `You answered ${sites === 1 ? "one site" : `${sites} sites`}` : "No site has asked yet";
+
+    importer.render(s.import);
+    $("default-row").hidden = s.default_browser == null;
+    $("default-browser").hidden = !!s.default_browser;
+    $("default-note").textContent = s.default_browser ? "Links from mail, chat and other apps open here" : "Links from mail, chat and other apps open in another browser now";
 
     if (s.section && $(`${s.section}-section`)) showSection(`${s.section}-section`);
 

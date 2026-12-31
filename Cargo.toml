@@ -48,6 +48,7 @@ aes-gcm = "0.10"
 rsa = { version = "0.10", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 
 # Copying images; macOS does it without (see `mac::copy_png`).
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -79,6 +80,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSView",
     "NSWindow",
     "NSWorkspace",
+    "block2",
     "objc2-quartz-core",
 ] }
 objc2-core-foundation = "0.3.2"

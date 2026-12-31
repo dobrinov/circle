@@ -9,6 +9,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Highlights
 
+- **Bring your things.** Bookmarks, history and open tabs from Chrome, Arc, Firefox, Safari and more.
+- **A warm welcome.** A new install helps you set up in about a minute, and every step can be skipped.
 - **Undo.** Closed today's tabs, or deleted a space or folder? One click brings it back.
 - **A quieter sidebar.** One notice at a time, the one that needs you first.
 - **Questions where you look.** A page that wants your camera or location asks on the page.
@@ -16,6 +18,15 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Added
 
+- Bring your things from another browser: Chrome, Arc, Edge, Brave, Vivaldi, Firefox,
+  or a file Safari or any other browser exported. Bookmarks become favorites and pinned
+  tabs, folders stay folders, Arc's spaces become spaces, and the command bar knows the
+  sites in your history. Nothing changes in the other browser, passwords and cookies
+  aren't read, and Undo takes the tabs out again. Settings › Everyday has it at any time.
+- A welcome for new installs: bring your things, name your first space, try `⌘K`, and
+  choose whether links from other apps and AI agents may use Circle. Three first tips in
+  the sidebar tick themselves off as you do them.
+- Open links in Circle, in Settings › Everyday: makes Circle your default browser.
 - When a page doesn't open or stops working, Circle says why in plain words. A mistyped
   address gets a button to the site you probably meant, from your own history, and a
   page that failed because you were offline opens when you're back.

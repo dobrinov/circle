@@ -107,6 +107,26 @@ pub fn record(url: &str, title: &str, at: u64) {
     store.dirty = true;
 }
 
+/// Adds visits made in another browser, and `kept` bookmarks: those stay
+/// even when a full history has no room for visits as old.
+pub fn merge(visits: Vec<Visit>, kept: Vec<Visit>) {
+    let mut store = store();
+    add(&mut store.visits, visits, kept);
+    store.dirty = true;
+}
+
+fn add(all: &mut Vec<Visit>, visits: Vec<Visit>, kept: Vec<Visit>) {
+    let mut known: std::collections::HashSet<(String, u64)> =
+        all.iter().map(|v| (v.url.clone(), v.at)).collect();
+    let mut new = |v: &Visit| recordable(&v.url) && known.insert((v.url.clone(), v.at));
+    all.extend(visits.into_iter().filter(&mut new));
+    let kept: Vec<Visit> = kept.into_iter().filter(&mut new).take(LIMIT / 2).collect();
+    all.sort_by_key(|v| std::cmp::Reverse(v.at));
+    all.truncate(LIMIT - kept.len());
+    all.extend(kept);
+    all.sort_by_key(|v| std::cmp::Reverse(v.at));
+}
+
 /// Sets the title of the most recent visit to `url` (titles arrive after
 /// the address changes).
 pub fn update_title(url: &str, title: &str) {
@@ -523,5 +543,23 @@ mod tests {
         assert_eq!(search("", None, 10).len(), 1);
         clear_since(0);
         assert!(search("", None, 10).is_empty());
+    }
+
+    #[test]
+    fn bookmarks_stay_in_a_full_history() {
+        let visit = |url: String, at| Visit {
+            url,
+            title: String::new(),
+            at,
+        };
+        let many =
+            |n: usize| (0..n).map(|i| visit(format!("https://a.example/{i}"), 1000 + i as u64));
+        let mut all: Vec<Visit> = many(LIMIT).rev().collect();
+        let old = visit("https://old.example/".into(), 5);
+        // The same visits again don't come twice.
+        add(&mut all, many(10).collect(), vec![old]);
+        assert_eq!(all.len(), LIMIT);
+        assert_eq!(all.last().unwrap().url, "https://old.example/");
+        assert_eq!(all[0].at, 1000 + LIMIT as u64 - 1);
     }
 }

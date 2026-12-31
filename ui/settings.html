@@ -133,6 +133,7 @@
       #custom-search { width: 100%; user-select: text; }
       input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
+      .row.import { display: block; padding: 0; border: 0; }
       .switch { position: relative; width: 38px; height: 22px; flex: none; border-radius: 11px; background: var(--line); transition: background 0.15s; }
       .switch::after {
         content: "";
@@ -263,6 +264,14 @@
               <div class="label">Show JSON and Markdown files formatted<small>With search and an outline; the file as it is stays one click away</small></div>
               <div class="value"><button class="switch" id="file-viewers" role="switch" aria-label="Show JSON and Markdown files formatted"></button></div>
             </div>
+            <div class="row" id="default-row" hidden>
+              <div class="label">Open links in Circle<small id="default-note"></small></div>
+              <div class="value"><button class="button" id="default-browser">Make Default…</button></div>
+            </div>
+            <div class="row">
+              <div class="label">Bring your things<small>Bookmarks, history and open tabs from another browser</small></div>
+              <div class="value"><button class="button" data-go="import">Choose…</button></div>
+            </div>
             <div class="row">
               <div class="label">Extensions<small>Add, turn off or remove them</small></div>
               <div class="value"><button class="button" id="open-extensions">Manage</button></div>
@@ -363,6 +372,12 @@
           <p class="about" id="about"></p>
         </section>
 
+        <section id="import-section" data-title="Bring your things" data-in="everyday">
+          <h2>Bring your things</h2>
+          <div class="note">Nothing changes in the other browser. For passwords, use Privacy › Passwords.</div>
+          <div class="row import" id="import"></div>
+        </section>
+
         <section id="passwords-section" data-title="Passwords" data-in="privacy">
           <h2>Passwords</h2>
           <div class="card">
@@ -402,6 +417,7 @@
     </div>
 
     <script src="common.js"></script>
+    <script src="import.js"></script>
     <script src="settings.js"></script>
   </body>
 </html>

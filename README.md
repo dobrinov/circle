@@ -41,6 +41,9 @@ Written in Rust on top of Chromium via the
   about it, or have it changed when the site runs on your machine. The
   [Tweak app](https://dobrinov.github.io/tools/tweak/) connects it to the agent,
   and does the same in every other app
+- **Bring your things** from Chrome, Arc, Edge, Brave, Vivaldi, Firefox or Safari:
+  bookmarks, history and open tabs, in the welcome or in Settings › Everyday.
+  Passwords come from a CSV file, in Settings › Privacy › Passwords
 - **Find in page** (`⌘F`) and a downloads list
 - **Permission questions** on the page that asks: allow, allow this time, or block
 - **Undo** for clearing today's tabs and deleting a space or folder, in the sidebar

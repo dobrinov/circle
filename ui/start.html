@@ -132,6 +132,62 @@
       .cards b, .cards small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .cards b { margin-top: 10px; font-size: 14.5px; font-weight: 650; }
       .cards small { margin-top: 1px; font-size: 12.5px; color: var(--soft); }
+      #starters { margin-top: 38px; }
+      #starters button { min-height: 86px; }
+      #starters b { margin-top: 0; }
+      #starters small { white-space: normal; margin-top: 3px; }
+      #after { margin: 10px 0 0; font-size: 16px; color: var(--soft); }
+
+      /* ----- the welcome ----- */
+      #welcome { max-width: 620px; margin: 0 auto; text-align: left; }
+      body.welcome { overflow: auto; }
+      body.welcome #normal { display: none; }
+      body.welcome:not(.private) main { padding: 40px 24px; }
+      body.private #welcome { display: none; }
+      #welcome { --raised: var(--key); --line: var(--key-line); }
+      #welcome header { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; font-size: 14px; font-weight: 600; color: var(--soft); }
+      #welcome h1 { font-size: 34px; outline: none; }
+      .lead { margin: 10px 0 24px; max-width: 48ch; font-size: 16px; color: var(--soft); text-wrap: pretty; }
+      .ring { flex: none; display: block; }
+      .ring circle { fill: none; opacity: 0.22; transition: opacity 0.5s; }
+      .ring circle.on { opacity: 1; }
+      .hello { display: flex; flex-direction: column; align-items: center; text-align: center; }
+      #welcome .hello h1 { margin-top: 32px; font-size: clamp(32px, 5vw, 46px); }
+      .hello .lead { margin-bottom: 30px; font-size: 18px; }
+      .main, .quiet { height: 46px; border-radius: 12px; font-size: 15px; font-weight: 650; }
+      .main { padding: 0 22px; background: var(--ink); color: var(--ground); }
+      .main:hover { opacity: 0.9; }
+      .main:disabled { opacity: 0.5; }
+      .quiet { padding: 0 14px; color: var(--soft); font-weight: 600; }
+      .quiet:hover { color: var(--ink); }
+      .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 28px; }
+      .foot .gap { flex: 1; }
+      .field { display: block; margin: 20px 0 6px; font-size: 14px; font-weight: 600; }
+      .name { width: 100%; height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--key-line); background: var(--key); color: var(--ink); font: inherit; font-size: 16px; user-select: text; }
+      .hues { display: flex; flex-wrap: wrap; gap: 8px; margin-left: -4px; }
+      .hues button { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
+      .hues button::before { content: ""; width: 34px; height: 34px; border-radius: 50%; background: hsl(var(--h) 60% 62%); }
+      .hues [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+      .try { border-radius: 16px; border: 1px solid var(--key-line); background: var(--key); box-shadow: 0 18px 50px hsl(var(--hue) 50% 20% / 0.14); overflow: hidden; }
+      .try label { display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 18px; border-bottom: 1px solid var(--key-line); }
+      .try svg { width: 20px; height: 20px; stroke: var(--accent); fill: none; stroke-width: 2; stroke-linecap: round; flex: none; }
+      .try input { flex: 1; min-width: 0; height: 44px; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: 18px; user-select: text; }
+      #found { padding: 8px; min-height: 164px; }
+      #found button { width: 100%; height: 48px; padding: 0 12px; display: flex; align-items: center; gap: 12px; border-radius: 10px; text-align: left; font-size: 15px; font-weight: 600; }
+      #found button.first, #found button:hover { background: var(--panel-select); }
+      #found small { margin-left: auto; flex: none; font-weight: 400; font-size: 13px; color: var(--soft); }
+      #praise { min-height: 22px; margin: 14px 0 0; font-size: 14px; color: var(--soft); }
+      .extras { border-radius: 14px; border: 1px solid var(--key-line); background: var(--key); }
+      .extras > div { display: flex; align-items: center; gap: 18px; padding: 18px; }
+      .extras > div + div { border-top: 1px solid var(--key-line); }
+      .extras span { flex: 1; font-size: 14px; color: var(--soft); }
+      .extras b { display: block; font-size: 16px; font-weight: 650; color: var(--ink); }
+      .extras button { position: relative; flex: none; width: 46px; height: 28px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 30%, transparent); transition: background 0.15s; }
+      .extras button::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: white; transition: transform 0.15s; }
+      .extras button[aria-checked="true"] { background: var(--accent); }
+      .extras button[aria-checked="true"]::after { transform: translateX(18px); }
+      #welcome :is(button, .name):focus-visible { outline: 2px solid hsl(var(--hue) 70% 55%); outline-offset: 2px; }
+      .try:focus-within { border-color: var(--accent); }
       @media (max-width: 520px) { .cards { grid-template-columns: minmax(0, 1fr); } }
       @media (max-height: 460px) { #recent { display: none; } }
 
@@ -163,13 +219,20 @@
     <main>
       <div id="normal">
         <h1 id="greeting">Hello</h1>
+        <p id="after" hidden>You're all set. Where to first?</p>
         <button class="spotlight" id="spotlight">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
           <span class="text">Search, open a site or do something</span>
           <span class="keys" id="keys"><kbd>⌘</kbd><kbd>K</kbd></span>
         </button>
         <section id="recent" hidden><h2>Pick up where you left off</h2><div class="cards"></div></section>
+        <div class="cards" id="starters" hidden>
+          <button data-start="show_import"><b>Bring your things</b><small>From another browser, any time</small></button>
+          <button data-start="show_extensions"><b>Add an extension</b><small>From the Chrome Web Store</small></button>
+          <button data-start="show_whats_new"><b>See what's new</b><small>What the latest version added</small></button>
+        </div>
       </div>
+      <div id="welcome" hidden></div>
       <div id="private">
         <header><span class="monkey" aria-hidden="true">🙈</span><div><h1>Fap mode</h1><p>Nobody's watching. Here is what that means.</p></div></header>
         <div class="halves">
@@ -181,6 +244,8 @@
     </main>
 
     <script src="common.js"></script>
+    <script src="import.js"></script>
     <script src="start.js"></script>
+    <script src="welcome.js"></script>
   </body>
 </html>

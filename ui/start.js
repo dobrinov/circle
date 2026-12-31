@@ -16,7 +16,10 @@
     $("greeting").textContent = pick(GREETINGS[h < 5 ? "night" : h < 12 ? "morning" : h < 18 ? "afternoon" : h < 23 ? "evening" : "night"]);
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible") {
+      circle.justWelcomed = false;
+      return;
+    }
     greet();
     if (state) drawRecent();
   });
@@ -49,7 +52,11 @@
       ...closed.map((a) => ({ tab: a, how: `data-reopen="${circle.esc(a.url)}"`, note: ago(a.closed_at) })),
       ...pinned.map((t) => ({ tab: t, how: `data-go="${t.id}"`, note: "Pinned" })),
     ].slice(0, 3);
-    $("recent").hidden = !cards.length;
+    // Right after the welcome, or with nothing to go back to: where to begin.
+    const begin = circle.justWelcomed || !cards.length;
+    $("starters").hidden = !begin;
+    $("after").hidden = !circle.justWelcomed;
+    $("recent").hidden = begin;
     circle.html(
       $("recent").querySelector(".cards"),
       cards.map(({ tab, how, note }) => `<button ${how} title="${circle.esc(`${circle.title(tab)}\n${tab.url}`)}">${circle.icon(tab, 24)}<b>${circle.esc(circle.title(tab))}</b><small>${note}</small></button>`).join(""),
@@ -58,6 +65,7 @@
 
   circle.render = (next) => {
     state = next;
+    circle.welcome(state);
     mac = state.platform === "macos";
     const space = state.spaces[state.active_space];
     circle.setHue(space.private ? 268 : space.hue);
@@ -67,6 +75,10 @@
   };
 
   $("spotlight").addEventListener("click", () => circle.action({ open_palette: "spotlight" }));
+  $("starters").addEventListener("click", (event) => {
+    const start = event.target.closest("button")?.dataset.start;
+    if (start) circle.action(start);
+  });
   $("end").addEventListener("click", () => circle.action("end_private"));
   $("recent").addEventListener("click", (event) => {
     const card = event.target.closest("button");
@@ -76,5 +88,4 @@
   });
   greet();
   keys();
-  circle.send({ cmd: "ready", from: "start" });
 })();

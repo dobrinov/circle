@@ -156,6 +156,8 @@ pub enum Action {
     ClearBrowsingData,
     Appearance(Appearance),
     ShowSettings,
+    /// Settings, where things from another browser come in.
+    ShowImport,
     /// Shows the recording controls (the person then presses Start), or
     /// stops the recording in progress.
     Record(crate::recorder::Format),
@@ -341,6 +343,27 @@ pub enum UiCmd {
     /// Settings: choose another password manager's export to import, then
     /// delete that file or keep it.
     PasswordImport,
+    /// Bring things from another browser, or from a file it exported (no
+    /// `source`).
+    Import {
+        source: Option<String>,
+        bookmarks: bool,
+        history: bool,
+        tabs: bool,
+    },
+    ImportDone {
+        delete: bool,
+    },
+    /// Goes to a step of the welcome, or ends it (no `step`).
+    Welcome {
+        step: Option<u8>,
+        #[serde(default)]
+        tried: bool,
+    },
+    /// Closes the first tips in the sidebar.
+    CloseTips,
+    /// Has links from other apps open in Circle.
+    BecomeDefaultBrowser,
     PasswordImportDone {
         delete: bool,
     },
@@ -893,6 +916,12 @@ pub enum Cmd {
     },
     /// The export to import passwords from was chosen.
     PasswordFileChosen(PathBuf),
+    /// Bookmarks exported by another browser.
+    BookmarksFileChosen(PathBuf),
+    /// What was read from another browser.
+    Imported(Result<crate::import::Brought, String>),
+    /// Whether links from other apps open in Circle.
+    DefaultBrowser(Option<bool>),
     /// The docked DevTools' resize grip is being dragged.
     DevToolsGrip(TabId, crate::client::GripDrag),
     /// Chromium loaded (or failed to load) an extension.
@@ -1256,6 +1285,9 @@ pub struct Controller {
     troubles: HashMap<TabId, trouble_ui::Trouble>,
     /// The address of a failed download being tried again.
     retrying: Option<String>,
+    import: import_ui::Import,
+    /// Whether links open in Circle, once known.
+    default_browser: Option<bool>,
     usage_last: std::time::Instant,
     usage_ticks: u32,
     /// The tab found playing something while nobody touched the computer.
@@ -1591,6 +1623,14 @@ impl Controller {
         }
         .filter(|notes| !notes.is_empty());
         session.seen_version = Some(version.to_owned());
+        if !returning {
+            // A new install starts with the welcome, where a page would be.
+            session.welcome = Some(0);
+            session.spaces[0].tabs.clear();
+            session.spaces[0].active = None;
+        }
+        // All of the first tips done.
+        session.tips = session.tips.filter(|done| *done != 7);
         let background = theme_color(session.space().hue, false);
         let sidebar = views::create_browser_view(Role::Sidebar, SIDEBAR_URL, background);
         let palette = views::create_browser_view(Role::Palette, PALETTE_URL, 0xFFFF_FFFF);
@@ -1645,6 +1685,8 @@ impl Controller {
             guards: HashMap::new(),
             troubles: HashMap::new(),
             retrying: None,
+            import: Default::default(),
+            default_browser: None,
             usage_last: std::time::Instant::now(),
             usage_ticks: 0,
             usage_playing: None,
@@ -2123,6 +2165,15 @@ impl Controller {
             Cmd::PasswordsPing(tab) => self.collect_password_news(tab),
             Cmd::PasswordsNews(tab, context, events) => self.password_news(tab, context, events),
             Cmd::PasswordConfirmed { id, copy, ok } => self.password_confirmed(id, copy, ok),
+            Cmd::BookmarksFileChosen(path) => self.import_bookmarks_file(path),
+            Cmd::DefaultBrowser(is) => {
+                if self.default_browser != is {
+                    self.default_browser = is;
+                    self.ui_dirty = true;
+                    self.push_settings();
+                }
+            }
+            Cmd::Imported(brought) => self.imported(brought),
             Cmd::PasswordFileChosen(path) => self.import_passwords(path),
             Cmd::BrowserCreated(Role::ExtPopup, browser) => self.extension_popup_created(browser),
             Cmd::Accessibility { voice_over } => {
@@ -2302,6 +2353,9 @@ impl Controller {
                 index,
                 before,
             } => {
+                if section == Section::Pinned {
+                    self.tip_done(1);
+                }
                 let space = space
                     .and_then(|s| self.session.space_index(s))
                     .unwrap_or(self.session.active_space);
@@ -2376,6 +2430,29 @@ impl Controller {
                 }
                 self.push_settings();
             }
+            UiCmd::Import {
+                source,
+                bookmarks,
+                history,
+                tabs,
+            } => {
+                let wanted = crate::import::Wanted {
+                    bookmarks,
+                    history,
+                    tabs,
+                };
+                match source {
+                    Some(source) => self.start_import(source, wanted),
+                    None => self.choose_bookmarks_file(wanted),
+                }
+            }
+            UiCmd::ImportDone { delete } => self.finish_import(delete),
+            UiCmd::Welcome { step, tried } => self.welcome_step(step, tried),
+            UiCmd::CloseTips => {
+                self.session.tips = None;
+                self.changed();
+            }
+            UiCmd::BecomeDefaultBrowser => self.become_default_browser(),
             UiCmd::PasswordImport => self.choose_password_file(),
             UiCmd::PasswordImportDone { delete } => self.finish_password_import(delete),
             UiCmd::PasswordForgetNever { origin } => {
@@ -2566,6 +2643,7 @@ impl Controller {
             }
             UiCmd::SettingsReady => {
                 self.vault();
+                self.check_default_browser(1);
                 match self.settings_section.take() {
                     Some(section) => self.push_settings_with(json!({ "section": section })),
                     None => self.push_settings(),
@@ -2771,6 +2849,7 @@ impl Controller {
                 if let Some(id) = active {
                     match self.session.locate(id) {
                         Some(Location::Today(..)) => {
+                            self.tip_done(1);
                             let end = self.session.space().pinned.len();
                             self.session.move_tab(
                                 id,
@@ -2907,6 +2986,7 @@ impl Controller {
             Action::Network => self.toggle_network(),
             Action::ShowHistory => self.show_history(false),
             Action::ShowStats => self.show_page("circle://ui/stats.html"),
+            Action::ShowImport => self.show_settings_section("import"),
             Action::ShowSettings => {
                 if self.palette_mode == Some(PaletteMode::Settings) {
                     self.close_palette();
@@ -3986,8 +4066,6 @@ impl Controller {
         self.switch_space(self.session.active_space);
     }
 
-    /// Offers to put back what was just cleared or deleted. Never in fap
-    /// mode, which forgets what is closed.
     /// Closes today's tabs of this space, but for one (and the page beside it).
     fn close_today(&mut self, keep: Option<TabId>) {
         let space = self.session.space().clone();
@@ -4017,6 +4095,8 @@ impl Controller {
         }
     }
 
+    /// Offers to put back what was just cleared or deleted. Never in fap
+    /// mode, which forgets what is closed.
     fn offer_undo(&mut self, text: String, removed: crate::model::Removed) {
         use crate::model::Removed;
         let private = match &removed {
@@ -4025,6 +4105,7 @@ impl Controller {
                 .session
                 .space_index(*space)
                 .is_some_and(|i| self.session.spaces[i].private),
+            Removed::Brought { .. } => false,
         };
         if private {
             return;
@@ -4042,7 +4123,20 @@ impl Controller {
             crate::model::Removed::Space { space, .. } => Some(space.id),
             _ => None,
         };
+        let brought = match &removed {
+            crate::model::Removed::Brought { tabs, .. } => tabs.clone(),
+            _ => Vec::new(),
+        };
+        for id in &brought {
+            self.destroy_live(*id);
+        }
+        self.drop_prompts(&brought);
+        self.mru.retain(|t| !brought.contains(t));
         self.session.put_back(removed);
+        if !brought.is_empty() {
+            self.import_undone();
+            self.switch_space(self.session.active_space);
+        }
         if let Some(index) = space.and_then(|id| self.session.space_index(id)) {
             self.switch_space(index);
         }
@@ -4418,6 +4512,8 @@ impl Controller {
             "passwords_never": self.vault.as_ref().map(|v| v.never_list().to_vec()).unwrap_or_default(),
             "passwords_error": self.vault_error,
             "passwords_import": self.password_import.as_ref().map(|i| i.json()),
+            "import": self.import_json(),
+            "default_browser": self.default_browser,
             "update": self.update_json(),
         })
     }
@@ -4976,6 +5072,9 @@ impl Controller {
         }
         let reopen = self.palette_mode.is_some();
         self.palette_mode = Some(mode);
+        if matches!(mode, PaletteMode::Spotlight | PaletteMode::NewTab) {
+            self.tip_done(0);
+        }
         if self.overlay.is_none() {
             return;
         }
@@ -5338,6 +5437,9 @@ impl Controller {
     }
 
     fn push_state(&mut self) {
+        if self.split.is_some() {
+            self.tip_done(2);
+        }
         let state = self.state_json().to_string();
         let code = format!("window.circle&&circle.render({state})");
         if self.sidebar_ready {
@@ -5466,6 +5568,8 @@ impl Controller {
             })),
             "agent": self.agent_json(),
             "task": self.answer_json(),
+            "welcome": self.welcome_json(),
+            "tips": self.session.tips,
             "palette": {
                 "mode": self.palette_mode,
                 "backdrop": self.palette_shown && self.palette_mode.is_some_and(|m| m != PaletteMode::Find),
@@ -5794,6 +5898,7 @@ mod ask_ui;
 mod ext_tabs;
 mod extensions_ui;
 mod google_ui;
+mod import_ui;
 mod network_ui;
 mod passwords_ui;
 mod split_ui;

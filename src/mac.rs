@@ -773,6 +773,28 @@ pub fn app_for_url(url: &str) -> Option<String> {
     )
 }
 
+/// Whether links open in this app; `None` when it isn't a packaged app.
+pub fn is_default_browser() -> Option<bool> {
+    let own = objc2_foundation::NSBundle::mainBundle();
+    let id = own.bundleIdentifier()?;
+    let url = NSURL::URLWithString(ns_string!("https://example.com"))?;
+    let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url);
+    let app = app.and_then(|app| objc2_foundation::NSBundle::bundleWithURL(&app));
+    Some(app.and_then(|app| app.bundleIdentifier()) == Some(id))
+}
+
+/// Asks macOS to open links in this app; it asks the person.
+pub fn become_default_browser() {
+    let app = objc2_foundation::NSBundle::mainBundle().bundleURL();
+    // This covers https and web pages too.
+    NSWorkspace::sharedWorkspace()
+        .setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(
+            &app,
+            ns_string!("http"),
+            None,
+        );
+}
+
 /// Opens `url` in the app registered for it.
 pub fn open_url(url: &str) -> bool {
     NSURL::URLWithString(&NSString::from_str(url))
