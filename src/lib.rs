@@ -73,6 +73,7 @@ pub fn run(main_args: &MainArgs, sandbox_info: *mut u8) -> i32 {
     }
 
     engine::init();
+    extensions::read_last_run(&profile);
     let settings = Settings {
         no_sandbox: !cfg!(feature = "sandbox") as _,
         root_cache_path: CefString::from(profile.to_string_lossy().as_ref()),

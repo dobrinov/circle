@@ -79,6 +79,9 @@ impl Controller {
         if let Err(err) = self.ext.add_built_in() {
             eprintln!("circle: couldn't add Tweak: {err}");
         }
+        if self.ext.keep_permissions() {
+            self.save_extensions();
+        }
         let enabled: Vec<Extension> = self
             .ext
             .items
@@ -92,6 +95,7 @@ impl Controller {
         self.load_bridge();
         for extension in enabled {
             self.ext_waiting += 1;
+            allow_again(&extension);
             load(
                 extension.path.clone(),
                 Some(extension.id.clone()),
@@ -144,6 +148,7 @@ impl Controller {
                         pinned: false,
                         installed: now(),
                         scripts: Some(scripts),
+                        permissions: None,
                     });
                     if let Some(e) = self.ext.get_mut(&id) {
                         e.enabled = true;
@@ -568,6 +573,7 @@ impl Controller {
                     pinned: false,
                     installed: existing.as_ref().map_or_else(now, |e| e.installed),
                     scripts: Some(extensions::fingerprint(&path)),
+                    permissions: None,
                 });
                 if let Some(e) = self.ext.get_mut(&id) {
                     e.enabled = true;
@@ -575,6 +581,7 @@ impl Controller {
                 self.save_extensions();
                 if !self.ext_loaded.contains_key(&id) {
                     self.load_bridge();
+                    self.ext.get(&id).inspect(|e| allow_again(e));
                     load(path, Some(id), LoadPurpose::Enable);
                 }
             }
@@ -806,6 +813,7 @@ impl Controller {
         self.save_extensions();
         if on && !self.ext_loaded.contains_key(id) {
             self.load_bridge();
+            self.ext.get(id).inspect(|e| allow_again(e));
             load(path, Some(id.to_owned()), LoadPurpose::Enable);
         }
         if !on && self.ext_popup.as_ref().is_some_and(|p| p.id == id) {
@@ -981,6 +989,46 @@ fn allow_unpacked() {
     let name = CefString::from("extensions.ui.developer_mode");
     if context.set_preference(Some(&name), Some(&mut on), Some(&mut error)) == 0 {
         eprintln!("circle: couldn't turn on developer mode: {error}");
+    }
+}
+
+/// Gives an extension back what the person allowed it in earlier runs. Chromium
+/// starts with nothing on extensions that were loaded through the engine pipe,
+/// but looks here when it loads one, and takes only what its manifest asks for.
+fn allow_again(extension: &Extension) {
+    let Some(allowed) = extension.permissions.as_ref().and_then(|p| p.as_object()) else {
+        return;
+    };
+    let given = || {
+        let context = request_context_get_global_context()?;
+        let name = CefString::from("extensions.settings");
+        let mut setting = context.preference(Some(&name))?;
+        let mut all = setting.dictionary()?;
+        let id = CefString::from(extension.id.as_str());
+        let mut record = match all.dictionary(Some(&id)) {
+            Some(record) => record,
+            None => dictionary_value_create()?,
+        };
+        // It ran already since Circle started, and may have asked for more.
+        if record.has_key(Some(&CefString::from(extensions::PERMISSIONS[0]))) == 1 {
+            return Some(());
+        }
+        for (name, value) in allowed {
+            let text = CefString::from(value.to_string().as_str());
+            let mut value = parse_json(Some(&text), JsonParserOptions::default())?;
+            record.set_value(Some(&CefString::from(name.as_str())), Some(&mut value));
+        }
+        all.set_dictionary(Some(&id), Some(&mut record));
+        setting.set_dictionary(Some(&mut all));
+        let mut error = CefString::from("");
+        (context.set_preference(Some(&name), Some(&mut setting), Some(&mut error)) == 1)
+            .then_some(())
+    };
+    if given().is_none() {
+        eprintln!(
+            "circle: couldn't give {} its permissions back",
+            extension.id
+        );
     }
 }
 

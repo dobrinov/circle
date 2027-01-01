@@ -16,7 +16,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::Read,
     path::{Path, PathBuf},
-    sync::{LazyLock, Mutex},
+    sync::{LazyLock, Mutex, OnceLock},
 };
 
 /// Circle's built-in helper extension (see `resources/ext-bridge`), whose
@@ -101,6 +101,40 @@ pub struct Extension {
     /// lists from before 0.4.2.
     #[serde(default)]
     pub scripts: Option<u64>,
+    /// What the person allowed it beyond its manifest, as Chromium writes it
+    /// down (see [`PERMISSIONS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<Value>,
+}
+
+/// What Chromium remembers about an extension's permissions: what it uses, what
+/// it may have, and what the person allowed it while it ran.
+pub const PERMISSIONS: [&str; 3] = [
+    "active_permissions",
+    "granted_permissions",
+    "runtime_granted_permissions",
+];
+
+/// What Chromium wrote about each extension in the last run.
+type Records = HashMap<String, Value>;
+static LAST_RUN: OnceLock<Records> = OnceLock::new();
+
+/// Reads what Chromium has on its extensions. Call before it starts: it then
+/// forgets every extension that was loaded through the engine pipe, and with it
+/// what the person allowed.
+pub fn read_last_run(profile_dir: &Path) {
+    let _ = LAST_RUN.set(records(profile_dir));
+}
+
+fn records(profile_dir: &Path) -> Records {
+    // Where Chromium guards its settings against others, these are apart.
+    ["Preferences", "Secure Preferences"]
+        .iter()
+        .filter_map(|name| fs::read(profile_dir.join("Default").join(name)).ok())
+        .filter_map(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .filter_map(|all| all["extensions"]["settings"].as_object().cloned())
+        .flatten()
+        .collect()
 }
 
 /// Changes when an extension's scripts or manifest do, or when it moves to
@@ -164,6 +198,40 @@ impl Registry {
         fs::rename(&tmp, self.dir.join(LIST)).map_err(|e| e.to_string())?;
         self.publish_icons();
         Ok(())
+    }
+
+    /// Takes over what the person allowed each extension in the last run.
+    /// Returns whether anything changed.
+    pub fn keep_permissions(&mut self) -> bool {
+        LAST_RUN
+            .get()
+            .is_some_and(|records| self.keep_permissions_from(records))
+    }
+
+    fn keep_permissions_from(&mut self, records: &Records) -> bool {
+        let mut changed = false;
+        for extension in &mut self.items {
+            // Without a whole record it didn't run: turned off, or Circle quit
+            // before loading it. What is known stays.
+            let Some(record) = records
+                .get(&extension.id)
+                .filter(|r| r.get("location").is_some())
+            else {
+                continue;
+            };
+            let allowed = record.get(PERMISSIONS[2]).map(|_| {
+                PERMISSIONS
+                    .iter()
+                    .filter_map(|name| Some(((*name).to_owned(), record.get(*name)?.clone())))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into()
+            });
+            if extension.permissions != allowed {
+                extension.permissions = allowed;
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn get(&self, id: &str) -> Option<&Extension> {
@@ -255,6 +323,7 @@ impl Registry {
                 pinned: false,
                 installed: crate::model::now(),
                 scripts: None,
+                permissions: None,
             }),
         }
         self.save()
@@ -1005,6 +1074,64 @@ mod tests {
         fs::rename(&dir, &moved).unwrap();
         assert_ne!(fingerprint(&moved), changed);
         fs::remove_dir_all(&moved).unwrap();
+    }
+
+    #[test]
+    fn what_was_allowed_outlives_a_start() {
+        let profile = std::env::temp_dir().join(format!("circle-allowed-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&profile);
+        fs::create_dir_all(profile.join("Default")).unwrap();
+        assert!(records(&profile).is_empty());
+        let extension = |id: &str| Extension {
+            id: id.to_owned(),
+            version: "1".into(),
+            path: profile.join(id),
+            from_store: false,
+            enabled: true,
+            pinned: false,
+            installed: 0,
+            scripts: None,
+            permissions: None,
+        };
+        let mut registry = Registry::load(&profile);
+        registry.items = vec![extension("asked"), extension("never")];
+        let hosts = |list: &[&str]| json!({ "api": [], "explicit_host": list });
+        let write = |settings: Value| {
+            let all = json!({ "extensions": { "settings": settings } }).to_string();
+            fs::write(profile.join("Default/Secure Preferences"), all).unwrap();
+            records(&profile)
+        };
+
+        let found = write(json!({
+            "asked": {
+                "location": 4,
+                "path": "x",
+                "active_permissions": hosts(&["https://a.com/*", "https://b.com/*"]),
+                "granted_permissions": hosts(&["https://a.com/*", "https://b.com/*"]),
+                "runtime_granted_permissions": hosts(&["https://b.com/*"]),
+            },
+            "never": { "location": 4, "active_permissions": hosts(&["https://a.com/*"]) },
+        }));
+        assert!(registry.keep_permissions_from(&found));
+        assert!(!registry.keep_permissions_from(&found));
+        let allowed = registry.get("asked").unwrap().permissions.clone().unwrap();
+        assert_eq!(allowed[PERMISSIONS[2]], hosts(&["https://b.com/*"]));
+        assert_eq!(allowed.as_object().unwrap().len(), 3);
+        assert!(registry.get("never").unwrap().permissions.is_none());
+
+        // Turned off, or never got to load: Chromium has nothing on it.
+        assert!(!registry.keep_permissions_from(&write(json!({}))));
+        let partial = json!({ "asked": { "active_permissions": hosts(&[]) } });
+        assert!(!registry.keep_permissions_from(&write(partial)));
+        // It is in the list, for the starts after this one.
+        registry.save().unwrap();
+        let mut registry = Registry::load(&profile);
+        assert_eq!(registry.get("asked").unwrap().permissions, Some(allowed));
+
+        // Installed again since, with nothing allowed.
+        assert!(registry.keep_permissions_from(&write(json!({ "asked": { "location": 4 } }))));
+        assert!(registry.get("asked").unwrap().permissions.is_none());
+        fs::remove_dir_all(&profile).unwrap();
     }
 
     #[test]

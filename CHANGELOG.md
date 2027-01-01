@@ -9,6 +9,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ### Fixed
 
+- Extensions keep what you allowed them while using them, such as access to another site.
+  Circle forgot it every time it started, and they had to ask again.
 - On macOS, Circle no longer leaves a copy of itself behind, hundreds of megabytes each,
   when it crashes or is forced to quit. Copies left by earlier versions are removed the next
   time it starts.
