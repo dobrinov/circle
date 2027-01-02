@@ -7,6 +7,8 @@ as you go; `cargo xtask release <version>` turns them into a release.
 
 ## [Unreleased]
 
+## [0.10.1] - 2027-01-02
+
 ### Fixed
 
 - Extensions keep what you allowed them while using them, such as access to another site.
